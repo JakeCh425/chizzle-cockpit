@@ -176,6 +176,16 @@ export function getSetupStage(
 }
 
 export type SizingMode = "risk_cap" | "capital";
+
+export function safeNum(val: unknown, fallback = 0): number {
+  if (val === null || val === undefined || val === "") return fallback;
+  const n = Number(val);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+export function safeArray<T>(val: unknown): T[] {
+  return Array.isArray(val) ? val : [];
+}
 export type EntryOrderType = "BUY LIMIT" | "BUY STOP-LIMIT";
 export type CardActionabilityTier = "READY" | "APPROACHING" | "STALE";
 
@@ -257,8 +267,10 @@ export function evaluateExecutionGuardrails(params: {
   currentPrice: number;
   target1Price: number;
 }): ExecutionGuardrailStatus {
-  const { entryPrice, currentPrice, target1Price } = params;
-  const hasLivePrice = currentPrice > 0 && Number.isFinite(currentPrice);
+  const entryPrice = safeNum(params.entryPrice, 0);
+  const currentPrice = safeNum(params.currentPrice, 0);
+  const target1Price = safeNum(params.target1Price, 0);
+  const hasLivePrice = currentPrice > 0 && entryPrice > 0;
   const isStopLimit = hasLivePrice && entryPrice > currentPrice;
   const orderType: EntryOrderType = isStopLimit ? "BUY STOP-LIMIT" : "BUY LIMIT";
   const distancePct = hasLivePrice ? Math.abs(entryPrice - currentPrice) / currentPrice : 0;

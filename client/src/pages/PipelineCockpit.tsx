@@ -16,6 +16,7 @@ import { Suspense, lazy, useState, useEffect } from "react";
 import { Link, useLocation } from "wouter";
 import { Wrench } from "lucide-react";
 import PnLHeader from "@/components/PnLHeader";
+import TerminalErrorBoundary from "@/components/TerminalErrorBoundary";
 import RegimeV2Panel from "@/components/RegimeV2Panel";
 import ActiveSetupsPanel from "@/components/ActiveSetupsPanel";
 import ProximityWatchPanel from "@/components/ProximityWatchPanel";
@@ -68,11 +69,11 @@ export default function PipelineCockpit() {
       {/* Section R5 — Action Center: strictly [ READY TO TRADE ] + [ PENDING SETUPS ] */}
       <UnifiedSwingMount>
         {() => (
-          <ErrorBoundary label="Action Center">
+          <TerminalErrorBoundary moduleName="ActionCenter">
             <ActionCenter />
             <AlertDialogHost />
             <TradeDialogHost />
-          </ErrorBoundary>
+          </TerminalErrorBoundary>
         )}
       </UnifiedSwingMount>
       {/* Part 4 — My Trades: practice trades armed from the cards (same rows as the Trades page and the header). */}

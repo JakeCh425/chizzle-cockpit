@@ -4,9 +4,17 @@ const API_BASE = "__PORT_5000__".startsWith("__") ? "" : "__PORT_5000__";
 
 async function throwIfResNotOk(res: Response) {
   if (!res.ok) {
-    const text = (await res.text()) || res.statusText;
+    const text = (await res.text().catch(() => "")) || res.statusText;
     throw new Error(`${res.status}: ${text}`);
   }
+}
+
+async function parseJsonSafe<T>(res: Response): Promise<T> {
+  const contentType = res.headers.get("content-type") || "";
+  if (!contentType.toLowerCase().includes("application/json")) {
+    throw new Error(`Expected JSON response, received ${contentType || "unknown"} (HTTP ${res.status})`);
+  }
+  return (await res.json()) as T;
 }
 
 export async function apiRequest(
@@ -62,7 +70,7 @@ export const getQueryFn: <T>(options: {
     }
 
     await throwIfResNotOk(res);
-    return await res.json();
+    return await parseJsonSafe<any>(res);
   };
 
 export const queryClient = new QueryClient({

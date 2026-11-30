@@ -12,6 +12,7 @@ import { AppShell } from "@/components/AppShell";
 import PipelineCockpit from "@/pages/PipelineCockpit";
 import ErrorBoundary from "@/components/ErrorBoundary";
 import AppErrorBoundary from "@/components/AppErrorBoundary";
+import TerminalErrorBoundary from "@/components/TerminalErrorBoundary";
 import SkeletonDashboardLoader from "@/components/SkeletonDashboardLoader";
 
 // Code-split heavy views so initial Cockpit load downloads minimal JS
@@ -127,7 +128,7 @@ function App() {
     console.log("[Boot:App] Mounting Chizzle Cockpit root application container");
   }
   return (
-    <AppErrorBoundary moduleName="ApplicationRoot" fullPage>
+    <TerminalErrorBoundary moduleName="ApplicationRoot" fullPage>
       <QueryClientProvider client={queryClient}>
         <TooltipProvider>
           <TerminalThemeProvider>
@@ -144,7 +145,7 @@ function App() {
           </TerminalThemeProvider>
         </TooltipProvider>
       </QueryClientProvider>
-    </AppErrorBoundary>
+    </TerminalErrorBoundary>
   );
 }
 

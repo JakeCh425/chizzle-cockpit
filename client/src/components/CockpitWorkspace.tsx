@@ -18,6 +18,7 @@ import TickerStrengthGauge from "@/components/TickerStrengthGauge";
 import { TechnicalSnapshot } from "@/components/TickerChartPanel";
 import AITradeCoach from "@/components/AITradeCoach";
 import TradingViewChart from "@/components/TradingViewChart";
+import TerminalErrorBoundary from "@/components/TerminalErrorBoundary";
 import MultiTimeframeContext from "@/components/MultiTimeframeContext";
 import ErrorBoundary from "@/components/ErrorBoundary";
 import { TIMEFRAMES, readSavedTimeframe, writeSavedTimeframe, maybeAggregate, type Timeframe } from "@/lib/timeframes";
@@ -101,7 +102,7 @@ export default function CockpitWorkspace() {
 
       {/* CENTER COLUMN */}
       <div className="min-w-0 space-y-4 xl:space-y-6" data-testid="workspace-center">
-        <ErrorBoundary label="chart">
+        <TerminalErrorBoundary moduleName="TradingViewChart">
           <TradingViewChart
             ticker={ticker}
             bars={bars}
@@ -117,7 +118,7 @@ export default function CockpitWorkspace() {
               </ErrorBoundary>
             }
           />
-        </ErrorBoundary>
+        </TerminalErrorBoundary>
 
         {timeframe !== "1D" && (
           <div

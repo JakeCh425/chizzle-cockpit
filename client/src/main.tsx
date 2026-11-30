@@ -2,6 +2,13 @@ import { createRoot } from "react-dom/client";
 import App from "./App";
 import "./index.css";
 
+// Auto-reload if Render deploys a new build while a tab is backgrounded and a lazy chunk is stale
+if (typeof window !== "undefined") {
+  window.addEventListener("vite:preloadError", () => {
+    window.location.reload();
+  });
+}
+
 // Apply persisted theme (light | medium | dark). Default = light.
 function readTheme(): "light" | "medium" | "dark" {
   try {

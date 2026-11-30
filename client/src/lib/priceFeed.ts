@@ -771,19 +771,25 @@ export function ensurePriceFeed() {
   // Periodically check for market open/close transitions (every 10 seconds)
   setInterval(checkMarketHoursFeedMode, 10000);
 
-  // Force morning / wake-from-sleep data sync & reconnect when user focuses the tab
+  // Force morning / wake-from-sleep data sync & reconnect when user focuses the tab (debounced 500ms)
   if (typeof window !== "undefined") {
+    let morningSyncTimer: ReturnType<typeof setTimeout> | null = null;
     const handleMorningSync = () => {
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
-      if (isMarketOpen()) {
-        if (!ws || ws.readyState !== WebSocket.OPEN) {
-          reconnectPriceFeed();
+      if (morningSyncTimer) clearTimeout(morningSyncTimer);
+      morningSyncTimer = setTimeout(() => {
+        morningSyncTimer = null;
+        if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+        if (isMarketOpen()) {
+          if (!ws || ws.readyState !== WebSocket.OPEN) {
+            reconnectPriceFeed();
+          } else {
+            fallbackPollOnce();
+          }
         } else {
-          fallbackPollOnce();
+          void fetchLastOfficialClose();
         }
-      } else {
-        void fetchLastOfficialClose();
-      }
+      }, 500);
     };
     window.addEventListener("focus", handleMorningSync);
     if (typeof document !== "undefined") {

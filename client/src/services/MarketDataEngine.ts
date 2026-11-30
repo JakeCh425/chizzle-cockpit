@@ -23,6 +23,7 @@ class MarketDataEngineService {
   private broadcastChannel: BroadcastChannel | null = null;
   private wakeLockSentinel: any = null;
   private visibilityListenerAttached = false;
+  private visibilityDebounceTimer: ReturnType<typeof setTimeout> | null = null;
   private lastRecoveryAt = 0;
   private hourlyCloseTimer: ReturnType<typeof setInterval> | null = null;
   private marketOpenSyncTimer: ReturnType<typeof setInterval> | null = null;
@@ -189,6 +190,8 @@ class MarketDataEngineService {
     try {
       const res = await fetch("/api/state/snapshot");
       if (!res.ok) return;
+      const contentType = res.headers.get("content-type") || "";
+      if (!contentType.toLowerCase().includes("application/json")) return;
       const snap = await res.json();
       if (snap && typeof snap === "object") {
         if (typeof snap.lastTickTs === "number" && snap.lastTickTs > 0) {
@@ -215,6 +218,9 @@ class MarketDataEngineService {
           }
           if (Object.keys(quotePatch).length > 0) {
             globalStore.setSnapshot(quotePatch);
+            if (typeof window !== "undefined") {
+              window.dispatchEvent(new CustomEvent("chizzle:wake-sync"));
+            }
           }
         }
       }
@@ -256,8 +262,15 @@ class MarketDataEngineService {
 
   private handleVisibilityChange = (): void => {
     if (typeof document === "undefined" || document.visibilityState !== "visible") return;
-    // Zero-Rescan Instant Tab Return: silently patch state from backend snapshot
-    void this.silentSnapshotPatch();
+    if (this.visibilityDebounceTimer) {
+      clearTimeout(this.visibilityDebounceTimer);
+    }
+    this.visibilityDebounceTimer = setTimeout(() => {
+      this.visibilityDebounceTimer = null;
+      if (typeof document !== "undefined" && document.visibilityState === "visible") {
+        void this.silentSnapshotPatch();
+      }
+    }, 500);
   };
 }
 

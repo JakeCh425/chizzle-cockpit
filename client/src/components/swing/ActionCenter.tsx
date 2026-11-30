@@ -46,6 +46,8 @@ import {
   evaluateExecutionGuardrails,
   evaluateSma10SetupGate,
   getRecommendedRiskPct,
+  safeNum,
+  safeArray,
   getSetupStage,
   getTechnicalStage,
   evaluateMacroRegime,
@@ -56,6 +58,7 @@ import {
 } from "@/hooks/useSwingMath";
 import { STATUS_THEME, useCardTypography, updateCardTypography, type SetupVisualStage } from "@/lib/statusTheme";
 import { AppErrorBoundary } from "@/components/AppErrorBoundary";
+import { TerminalErrorBoundary } from "@/components/TerminalErrorBoundary";
 import {
   useTerminalTheme,
   APP_BACKGROUNDS,
@@ -1436,13 +1439,13 @@ const ReadyExecutionCard = React.memo(function ReadyExecutionCard({
 
 export default function ActionCenter() {
   return (
-    <AppErrorBoundary moduleName="ActionCenter">
+    <TerminalErrorBoundary moduleName="ActionCenter">
       <ActionCenterErrorBoundary>
         <DisclosureProvider>
           <ActionCenterInner />
         </DisclosureProvider>
       </ActionCenterErrorBoundary>
-    </AppErrorBoundary>
+    </TerminalErrorBoundary>
   );
 }
 
@@ -1452,7 +1455,17 @@ function ActionCenterInner() {
   const setupScanner = useSetupScanner();
   const plans = useSelectedPlans();
   const tradesQ = useSwingTrades();
-  const openTrades = (tradesQ.data?.trades ?? []).filter((t) => t.status === "ARMED" || t.status === "ACTIVE");
+  const openTrades = safeArray(tradesQ.data?.trades).filter((t) => t.status === "ARMED" || t.status === "ACTIVE");
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onWakeSync = () => {
+      void scan.refetch?.();
+      void setupScanner.refetch?.();
+    };
+    window.addEventListener("chizzle:wake-sync", onWakeSync);
+    return () => window.removeEventListener("chizzle:wake-sync", onWakeSync);
+  }, [scan.refetch, setupScanner.refetch]);
   const lockedSyms = new Set(openTrades.map((t) => t.symbol));
   const { data: prices } = useQuery<Record<string, { price: number }>>({ queryKey: ["/api/prices"], refetchInterval: 30_000, enabled: openTrades.length > 0 });
   const settings = useQuery<SwingSettings>({ queryKey: ["/api/swing/settings"], queryFn: () => swingGet("/api/swing/settings") });

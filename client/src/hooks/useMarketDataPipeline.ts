@@ -242,27 +242,32 @@ export function useMarketDataPipeline(watchlist?: string[]) {
       }
     };
 
-    const handleVisibilityChange = () => {
-      if (typeof document !== "undefined" && document.visibilityState === "visible") {
-        // Tab Wake-Up Sync: reconnect WebSocket AND force immediate REST quote re-fetch
-        try {
-          marketDataPipeline.reconnect();
-        } catch {
-          connectBackup();
+    let wakeDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const triggerDebouncedWakeSync = () => {
+      if (wakeDebounceTimer) clearTimeout(wakeDebounceTimer);
+      wakeDebounceTimer = setTimeout(() => {
+        wakeDebounceTimer = null;
+        if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+        if (!marketDataPipeline.isConnected()) {
+          try {
+            marketDataPipeline.reconnect();
+          } catch {
+            connectBackup();
+          }
         }
         void fetchLatestRestQuotes();
+      }, 500);
+    };
+
+    const handleVisibilityChange = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "visible") {
+        triggerDebouncedWakeSync();
       }
     };
 
     const handleFocus = () => {
-      if (!marketDataPipeline.isConnected()) {
-        try {
-          marketDataPipeline.reconnect();
-        } catch {
-          connectBackup();
-        }
-      }
-      void fetchLatestRestQuotes();
+      triggerDebouncedWakeSync();
     };
 
     window.addEventListener("focus", handleFocus);
@@ -272,6 +277,7 @@ export function useMarketDataPipeline(watchlist?: string[]) {
 
     return () => {
       abortController.abort();
+      if (wakeDebounceTimer) clearTimeout(wakeDebounceTimer);
       if (failoverTimeout) clearTimeout(failoverTimeout);
       if (backupTimerRef.current) {
         clearInterval(backupTimerRef.current);
