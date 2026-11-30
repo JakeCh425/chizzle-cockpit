@@ -113,10 +113,19 @@ export async function dispatchTradeAlert(
     input.maxChasePrice ||
       Math.min(entryPrice * 1.0075, entryPrice + (target1_5R - entryPrice) * 0.4)
   );
-  const remainingMinutes = Number(input.remainingMinutes ?? 180);
+
+  // Clamp expiresAt to the earlier of confirmedAt + 180 minutes OR 2:45 PM CT (15m before US market close)
+  const threeHoursLaterMs = now + Math.min(180, Number(input.remainingMinutes ?? 180)) * 60_000;
+  const ctNow = new Date(new Date(now).toLocaleString("en-US", { timeZone: "America/Chicago" }));
+  const ct245 = new Date(ctNow);
+  ct245.setHours(14, 45, 0, 0);
+  const deltaTo245 = ct245.getTime() - ctNow.getTime();
+  const cutoff245Ms = deltaTo245 > 0 ? now + deltaTo245 : threeHoursLaterMs;
+  const clampedExpiresMs = Math.min(threeHoursLaterMs, cutoff245Ms);
+  const remainingMinutes = Math.max(0, Math.round((clampedExpiresMs - now) / 60_000));
   const expiresAtLabel = String(
     input.expiresAt ||
-      new Date(now + remainingMinutes * 60_000).toLocaleTimeString("en-US", {
+      new Date(clampedExpiresMs).toLocaleTimeString("en-US", {
         timeZone: "America/Chicago",
         hour: "numeric",
         minute: "2-digit",
@@ -125,6 +134,8 @@ export async function dispatchTradeAlert(
   );
   const pct1_5R = entryPrice > 0 ? (((target1_5R - entryPrice) / entryPrice) * 100).toFixed(2) : "0.00";
   const pct2_0R = entryPrice > 0 ? (((target2_0R - entryPrice) / entryPrice) * 100).toFixed(2) : "0.00";
+  const t1Shares = shares <= 1 ? shares : Math.max(1, Math.floor(shares * 0.5));
+  const frontendUrl = (process.env.FRONTEND_URL || "https://your-chizzle-url.com").replace(/\/+$/, "");
 
   const orderType = livePrice > 0 && entryPrice > livePrice ? "BUY STOP-LIMIT" : "BUY LIMIT";
   const textBody = [
@@ -138,7 +149,9 @@ export async function dispatchTradeAlert(
     `• Target 1 (1.5R): $${target1_5R.toFixed(2)} (+$${profit1_5R.toFixed(2)} / +${pct1_5R}%) • Target 2 (2.0R): $${target2_0R.toFixed(2)} (+$${profit2_0R.toFixed(2)} / +${pct2_0R}%)`,
     ``,
     `📋 FIDELITY OCO:`,
-    `${orderType} ${shares} ${ticker} @ $${entryPrice.toFixed(2)} | OCO: Sell Limit $${target1_5R.toFixed(2)} / Sell Stop $${stopLoss.toFixed(2)}`,
+    `BUY LIMIT ${shares} ${ticker} @ $${entryPrice.toFixed(2)} | OCO: Sell ${t1Shares} sh Limit @ $${target1_5R.toFixed(2)} (50%) / Sell ${shares} sh Stop @ $${stopLoss.toFixed(2)} (100%)`,
+    ``,
+    `🔗 Open in Cockpit: ${frontendUrl}/?ticker=${ticker}`,
   ].join("\n");
 
   let telegramSent = false;

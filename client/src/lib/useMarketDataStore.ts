@@ -259,6 +259,7 @@ export function purgeStaleLocalStorageOnBoot(options?: {
         "ac-ticker-risk-map",
         "chizzle-practice-trades-log",
         "chizzle-ai-coach-custom-trades",
+        "chizzle-daily-prep-history-v1",
         "swing-trades",
         "journal",
         "chizzle-trades",

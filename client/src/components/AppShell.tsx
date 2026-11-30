@@ -31,6 +31,7 @@ import {
   type EngineBgOption,
 } from "@/lib/terminalTheme";
 import { useOptionalGlobalState } from "@/lib/globalState";
+import { DailyPrepHeaderPill } from "./DailyPrepMindsetDrawer";
 
 interface RegimePayload {
   state: RegimeState;
@@ -382,6 +383,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <span className="inline-block w-2 h-2 rounded-full bg-current" />
             <span>{macroBadgeLabel}</span>
           </div>
+
+          <DailyPrepHeaderPill />
 
           <button
             type="button"
