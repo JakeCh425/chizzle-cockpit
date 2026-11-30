@@ -35,6 +35,7 @@ import {
   useTradeSetupStore,
   tradeSetupStore,
   evaluateReadyCardLifecycle,
+  getMarketCyclePhase,
 } from "@/lib/useTradeSetupStore";
 import { triggerGlobalHardRefresh } from "@/lib/wakeRefresh";
 import { useAccountSnapshot } from "./FundingPanel";
@@ -2211,10 +2212,19 @@ function ActionCenterInner() {
     globalStore.setSetupStages(nextStages);
   }, [setups]);
 
-  // Rule 3 (Single Filter) + Market-Closed Auto-Purge + 48h Earnings Auto-Guard
+  // Strict Single-Truth Filter + Startup Freshness Gate + 48h Earnings Auto-Guard
   const ETF_SKIP_EARNINGS = new Set(["SPY", "QQQ", "SMH", "XLV", "XLE", "XLI", "XLF", "IWM", "DIA"]);
+  const marketCyclePhase = getMarketCyclePhase(isMarketOpenNow);
+
+  useEffect(() => {
+    if (!isPractice && (marketCyclePhase === "PRE_MARKET" || marketCyclePhase === "CLOSE_CLEANUP" || marketCyclePhase === "AFTER_HOURS")) {
+      tradeSetupStore.clearAllReadySetups();
+    }
+  }, [marketCyclePhase, isPractice]);
+
   const readySetups = useMemo(() => {
-    if (!isMarketOpenNow && !isPractice) return [];
+    if (!isPractice && (!isMarketOpenNow || marketCyclePhase !== "RTH")) return [];
+    const nowMs = Date.now();
     return setups
       .filter((s) => {
         if (s.stage !== "READY" || lockedSyms.has(s.symbol)) return false;
@@ -2222,10 +2232,52 @@ function ActionCenterInner() {
         const hasEarningsRisk =
           !ETF_SKIP_EARNINGS.has((s.symbol || "").toUpperCase()) &&
           (Boolean((s as any).earningsWithin48h) || (hrs != null && Number(hrs) <= 48));
-        return !hasEarningsRisk;
+        if (hasEarningsRisk) return false;
+
+        if (!isPractice) {
+          const entryPx = safeNum((s as any).projectedEntry ?? s.entryPrice, 0);
+          const stopPx = safeNum((s as any).stopLoss ?? s.structuralStop, +(entryPx * 0.98).toFixed(2));
+          const t1Px = +(entryPx + Math.max(0.01, entryPx - stopPx) * 1.5).toFixed(2);
+          const smaGate = evaluateSma10SetupGate({
+            decision: s,
+            entryPrice: entryPx,
+            stopLoss: stopPx,
+            target1Price: t1Px,
+          });
+          if (!smaGate.passesSma10Gate) return false;
+
+          const livePx = safeNum(
+            marketStore.prices[s.symbol] ??
+              global?.livePrices?.[s.symbol] ??
+              prices?.[s.symbol]?.price ??
+              s.currentPrice,
+            0
+          );
+          if (livePx <= 0 || entryPx <= 0) return false;
+          if (Math.abs(livePx - entryPx) / entryPx > 0.0075) return false;
+
+          const rawQTs = (s as any).quoteTimestamp ? Date.parse(String((s as any).quoteTimestamp)) : 0;
+          const quoteTsMs = Number.isFinite(rawQTs) && rawQTs > 0 ? rawQTs : marketStore.lastTickTimestamp;
+          if (quoteTsMs > 0 && nowMs - quoteTsMs > 60_000) return false;
+
+          const ts = tradeSetupStore.getTimestamps(s.symbol);
+          const lc = evaluateReadyCardLifecycle({
+            livePrice: livePx,
+            quoteTimestampMs: quoteTsMs,
+            isMarketOpenNow,
+            isPractice,
+            entryPrice: entryPx,
+            stopLoss: stopPx,
+            target1_5R: t1Px,
+            confirmedAtMs: ts.confirmedReadyAtMs,
+            nowMs,
+          });
+          if (lc.removalReason !== null) return false;
+        }
+        return true;
       })
       .sort((a, b) => b.score - a.score);
-  }, [setups, lockedSyms, isMarketOpenNow, isPractice]);
+  }, [setups, lockedSyms, isMarketOpenNow, marketCyclePhase, isPractice, marketStore.prices, marketStore.lastTickTimestamp, global?.livePrices, prices]);
 
   // Confirmed/Ready setups in the Active Execution Zone: strictly use readySetups
   const confirmedRows = readySetups;
@@ -2498,9 +2550,34 @@ function ActionCenterInner() {
 
   const remainingConfirmedRows = (readySetups.length > 0 ? readySetups : confirmedRows).filter((d) => !heroSymSet.has(d.symbol));
   const validHeroTrades =
-    !isMarketOpenNow && !isPractice
+    !isPractice && (!isMarketOpenNow || marketCyclePhase !== "RTH")
       ? []
-      : heroTrades.filter((t) => !pendingSetups.some((p) => p.symbol === t.symbol));
+      : heroTrades.filter((t) => {
+          if (pendingSetups.some((p) => p.symbol === t.symbol)) return false;
+          if (!isPractice) {
+            const livePx = safeNum(
+              marketStore.prices[t.symbol] ??
+                global?.livePrices?.[t.symbol] ??
+                prices?.[t.symbol]?.price ??
+                t.currentPrice,
+              0
+            );
+            if (livePx <= 0 || t.entryPrice <= 0) return false;
+            if (Math.abs(livePx - t.entryPrice) / t.entryPrice > 0.0075) return false;
+            const lc = evaluateReadyCardLifecycle({
+              livePrice: livePx,
+              quoteTimestampMs: marketStore.lastTickTimestamp,
+              isMarketOpenNow,
+              isPractice,
+              entryPrice: t.entryPrice,
+              stopLoss: t.stopLoss,
+              target1_5R: t.target1,
+              confirmedAtMs: t.timestamp,
+            });
+            if (lc.isStaleQuote || lc.removalReason !== null) return false;
+          }
+          return true;
+        });
   const totalActiveConfirmed = validHeroTrades.length + remainingConfirmedRows.length + practiceDrills.length;
 
   const handleHeroArmOrExecute = async (trade: ConfirmedHeroTrade) => {
@@ -3159,7 +3236,7 @@ function ActionCenterInner() {
                 <span className="text-xs font-mono font-bold tracking-wider text-slate-300 mb-1">
                   {!isMarketOpenNow && !isPractice
                     ? "🌙 Market Closed — Ready-to-Trade Desk Cleared. Fresh setups will auto-populate when the market opens and 1H candles confirm."
-                    : "NO ACTIVE EXECUTION TRIGGERS"}
+                    : "0 READY — Monitoring Live Market. No active triggers."}
                 </span>
                 {isMarketOpenNow || isPractice ? (
                   <span className="text-[11px] font-sans text-slate-500">
@@ -3580,63 +3657,6 @@ function ActionCenterInner() {
                   ))}
 
                 </div>
-
-                {/* Watch / Unconfirmed Tab (Non-SMA-10 Setups Routed Out of Live Execution Desk) */}
-                {!isPractice && (() => {
-                  const unconfirmed = confirmedRows.filter((d) => {
-                    if (heroSymSet.has(d.symbol)) return false;
-                    const ver = activeVersion(d, sel);
-                    const plan = effectivePlan(d, ver);
-                    const ep = Number((d as any).projectedEntry ?? plan.entry ?? d.entryPrice ?? d.currentPrice) || 0;
-                    const sp = Number((d as any).stopLoss ?? plan.stop ?? d.structuralStop ?? +(ep * 0.98).toFixed(2)) || 0;
-                    const t1 = +(ep + Math.max(0.01, ep - sp) * 1.5).toFixed(2);
-                    return !evaluateSma10SetupGate({ decision: d, entryPrice: ep, stopLoss: sp, target1Price: t1 }).passesSma10Gate;
-                  });
-                  if (unconfirmed.length === 0) return null;
-                  return (
-                    <div className="pt-2 border-t border-slate-800/80" data-testid="section-watch-unconfirmed">
-                      <button
-                        type="button"
-                        onClick={() => setIsUnconfirmedWatchOpen((prev) => !prev)}
-                        className="flex items-center gap-2 text-[11px] font-mono font-bold uppercase tracking-wider text-slate-400 hover:text-slate-200 cursor-pointer"
-                        data-testid="button-toggle-watch-unconfirmed"
-                        aria-expanded={isUnconfirmedWatchOpen}
-                      >
-                        {isUnconfirmedWatchOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
-                        <span>Watch / Unconfirmed ({unconfirmed.length})</span>
-                        <span className="text-[10px] font-normal text-slate-500">
-                          — Filtered by 1H + 4H SMA-10 gate (toggle PRACTICE mode to test)
-                        </span>
-                      </button>
-                      {isUnconfirmedWatchOpen && (
-                        <div className="mt-2 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2">
-                          {unconfirmed.map((d) => {
-                            const ver = activeVersion(d, sel);
-                            const plan = effectivePlan(d, ver);
-                            const ep = Number((d as any).projectedEntry ?? plan.entry ?? d.entryPrice ?? d.currentPrice) || 0;
-                            const sp = Number((d as any).stopLoss ?? plan.stop ?? d.structuralStop ?? +(ep * 0.98).toFixed(2)) || 0;
-                            const t1 = +(ep + Math.max(0.01, ep - sp) * 1.5).toFixed(2);
-                            const gate = evaluateSma10SetupGate({ decision: d, entryPrice: ep, stopLoss: sp, target1Price: t1 });
-                            return (
-                              <div
-                                key={`unconfirmed-${d.symbol}`}
-                                className="rounded-lg bg-slate-900/60 border border-slate-800 p-2.5 font-mono text-xs flex flex-col gap-1"
-                              >
-                                <div className="flex items-center justify-between">
-                                  <span className="font-bold text-slate-200">{d.symbol}</span>
-                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">UNCONFIRMED</span>
-                                </div>
-                                <div className="text-[10px] text-amber-300/80 truncate">
-                                  {gate.reasons.join(" · ")}
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })()}
                 </>
               )}
 

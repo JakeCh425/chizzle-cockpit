@@ -335,7 +335,7 @@ function ensureBackgroundWsReconnect() {
       console.info("[priceFeed] Background check: attempting primary WebSocket reconnection...");
       connectWS();
     }
-  }, 5000);
+  }, 30_000);
 }
 
 export async function fetchLastOfficialClose(): Promise<Record<string, LiveQuote>> {

@@ -195,8 +195,9 @@ export function useMarketDataPipeline(watchlist?: string[]) {
 
     void pollBackupOnce();
     backupTimerRef.current = setInterval(() => {
+      if (!isMarketOpen()) return;
       void pollBackupOnce();
-    }, 5000);
+    }, 15_000);
   }, []);
 
   useEffect(() => {

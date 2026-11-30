@@ -153,6 +153,26 @@ export function formatTimeCT(date: Date = new Date(), withSeconds = true): strin
   }) + " CT";
 }
 
+export type MarketCyclePhase = "PRE_MARKET" | "RTH" | "CLOSE_CLEANUP" | "AFTER_HOURS";
+
+/**
+ * Classifies the 4 automated market cycle phases in America/Chicago:
+ * - PRE_MARKET: 6:00 AM - 8:30 AM CT (weekdays)
+ * - RTH: 8:30 AM - 2:45 PM CT (weekdays, live execution window)
+ * - CLOSE_CLEANUP: 2:45 PM - 3:00 PM CT (weekdays, expire intraday READY cards)
+ * - AFTER_HOURS: 3:00 PM - 6:00 AM CT or weekends/holidays
+ */
+export function getMarketCyclePhase(isOpenNow: boolean, now: Date = new Date()): MarketCyclePhase {
+  const ct = new Date(now.toLocaleString("en-US", { timeZone: "America/Chicago" }));
+  const day = ct.getDay();
+  const mins = ct.getHours() * 60 + ct.getMinutes();
+  if (day === 0 || day === 6) return "AFTER_HOURS";
+  if (mins >= 6 * 60 && mins < 8 * 60 + 30) return "PRE_MARKET";
+  if (isOpenNow && mins >= 8 * 60 + 30 && mins < 14 * 60 + 45) return "RTH";
+  if (isOpenNow && mins >= 14 * 60 + 45 && mins < 15 * 60) return "CLOSE_CLEANUP";
+  return "AFTER_HOURS";
+}
+
 export function get1HCandleCountdown(now: Date = new Date()): {
   minutes: number;
   seconds: number;
@@ -197,13 +217,9 @@ class TradeSetupStore {
   private loadPersistedState() {
     if (typeof window === "undefined") return;
     try {
-      const saved = localStorage.getItem("chizzle_active_execution_setups");
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) {
-          this.state.activeExecutionSetups = parsed;
-        }
-      }
+      // Startup Freshness Gate: NEVER hydrate READY cards directly from localStorage
+      localStorage.removeItem("chizzle_active_execution_setups");
+      this.state.activeExecutionSetups = [];
       const savedTs = localStorage.getItem("chizzle_setup_timestamps");
       if (savedTs) {
         const parsedTs = JSON.parse(savedTs);
@@ -212,6 +228,19 @@ class TradeSetupStore {
         }
       }
     } catch {}
+  }
+
+  public clearAllReadySetups(): void {
+    this.state = {
+      ...this.state,
+      activeExecutionSetups: [],
+    };
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.removeItem("chizzle_active_execution_setups");
+      } catch {}
+    }
+    this.notify();
   }
 
   private persistTimestamps() {
