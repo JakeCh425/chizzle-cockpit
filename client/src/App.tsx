@@ -71,6 +71,14 @@ function TradesRoute() {
   );
 }
 
+function SettingsRoute() {
+  return (
+    <TerminalErrorBoundary moduleName="Settings" fullPage>
+      <SettingsPage />
+    </TerminalErrorBoundary>
+  );
+}
+
 function AppRouter() {
   useLocation();
 
@@ -96,7 +104,7 @@ function AppRouter() {
               <Route path="/leap" component={LeapLadder} />
               <Route path="/analytics" component={Analytics} />
               <Route path="/signals" component={SignalHistoryPage} />
-              <Route path="/settings" component={SettingsPage} />
+              <Route path="/settings" component={SettingsRoute} />
               <Route path="/spec" component={SpecReview} />
               <Route component={NotFound} />
             </Switch>

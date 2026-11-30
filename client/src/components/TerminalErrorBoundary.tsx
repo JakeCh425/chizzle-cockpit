@@ -66,6 +66,22 @@ export class TerminalErrorBoundary extends Component<
     }, 1000);
   }
 
+  private handleResetCacheAndReload = () => {
+    this.clearCountdown();
+    if (typeof window !== "undefined") {
+      try {
+        const preserve = ["action-center-custom-watchlist", "ac-ticker-capital-map", "ac-ticker-risk-map", "chizzle-practice-trades-log"];
+        const toDelete: string[] = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && !preserve.some((p) => k.includes(p))) toDelete.push(k);
+        }
+        toDelete.forEach((k) => localStorage.removeItem(k));
+      } catch {}
+      window.location.reload();
+    }
+  };
+
   private handleReload = () => {
     this.clearCountdown();
     if (typeof window !== "undefined") {
@@ -93,7 +109,7 @@ export class TerminalErrorBoundary extends Component<
           <div className="flex items-center gap-2.5 text-amber-300">
             <ShieldAlert className="w-5 h-5 shrink-0" />
             <h2 className="text-sm font-black uppercase tracking-wider">
-              Terminal Interrupted — Recovering Live Session...
+              [ ⚠️ Session Recovered — Reloading Live Desk ]
             </h2>
           </div>
 
@@ -111,7 +127,16 @@ export class TerminalErrorBoundary extends Component<
             </div>
           )}
 
-          <div className="flex items-center gap-2 pt-1">
+          <div className="flex flex-wrap items-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={this.handleResetCacheAndReload}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/60 text-amber-300 text-xs font-bold uppercase tracking-wider cursor-pointer"
+              data-testid="button-reset-cache-reload"
+            >
+              <span>[ Reset Cache &amp; Reload ]</span>
+            </button>
+
             <button
               type="button"
               onClick={this.handleReload}

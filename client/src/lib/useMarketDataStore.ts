@@ -152,7 +152,8 @@ export interface MarketDataState {
 
 type Listener = () => void;
 
-export const APP_SCHEMA_VERSION = "v2.0";
+export const APP_STATE_VERSION = "v4";
+export const APP_SCHEMA_VERSION = APP_STATE_VERSION;
 export const SELECTIVE_OVERRIDE_STORAGE_KEY = "chizzle_selective_override";
 
 function loadInitialSelectiveOverride(): boolean {
@@ -254,6 +255,10 @@ export function purgeStaleLocalStorageOnBoot(options?: {
       // Versioned localStorage purge: wipe stale cache keys while preserving watchlist symbols & journal trades
       const preservePrefixes = [
         "action-center-custom-watchlist",
+        "ac-ticker-capital-map",
+        "ac-ticker-risk-map",
+        "chizzle-practice-trades-log",
+        "chizzle-ai-coach-custom-trades",
         "swing-trades",
         "journal",
         "chizzle-trades",

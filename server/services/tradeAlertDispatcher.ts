@@ -19,6 +19,10 @@ export interface DispatchTradeAlertInput {
   target2_0R?: number;
   profit2_0R?: number;
   confirmedTime?: string;
+  confirmedCandleTimestamp?: string;
+  expiresAt?: string;
+  remainingMinutes?: number;
+  maxChasePrice?: number;
 }
 
 export interface DispatchTradeAlertResult {
@@ -81,8 +85,9 @@ export async function dispatchTradeAlert(
       }) + " CT"
   );
 
-  const setupDate = new Date().toISOString().slice(0, 10);
-  const dedupeKey = `${ticker}_${setupDate}_${stage}_${entryPrice.toFixed(2)}`;
+  const candleTs =
+    input.confirmedCandleTimestamp || new Date().toISOString().slice(0, 13); // YYYY-MM-DDTHH
+  const dedupeKey = `${ticker}_${candleTs}_${stage}`;
   const now = Date.now();
   const TWELVE_HOURS_MS = 12 * 60 * 60 * 1000;
 
@@ -104,16 +109,36 @@ export async function dispatchTradeAlert(
     dispatchAlertsCache.set(dedupeKey, now);
   }
 
+  const maxChasePrice = Number(
+    input.maxChasePrice ||
+      Math.min(entryPrice * 1.0075, entryPrice + (target1_5R - entryPrice) * 0.4)
+  );
+  const remainingMinutes = Number(input.remainingMinutes ?? 180);
+  const expiresAtLabel = String(
+    input.expiresAt ||
+      new Date(now + remainingMinutes * 60_000).toLocaleTimeString("en-US", {
+        timeZone: "America/Chicago",
+        hour: "numeric",
+        minute: "2-digit",
+        hour12: true,
+      }) + " CT"
+  );
+  const pct1_5R = entryPrice > 0 ? (((target1_5R - entryPrice) / entryPrice) * 100).toFixed(2) : "0.00";
+  const pct2_0R = entryPrice > 0 ? (((target2_0R - entryPrice) / entryPrice) * 100).toFixed(2) : "0.00";
+
   const orderType = livePrice > 0 && entryPrice > livePrice ? "BUY STOP-LIMIT" : "BUY LIMIT";
   const textBody = [
-    `${isTest ? "🧪 TEST ALERT — " : ""}⚡ CHIZZLE READY TO TRADE: ${ticker}`,
-    `Confirmed: ${confirmedTime} | Live: $${livePrice.toFixed(2)}`,
-    `• ${orderType}: $${entryPrice.toFixed(2)} (${shares} sh • $${allocated.toFixed(2)} capital)`,
-    `• Hard Stop: $${stopLoss.toFixed(2)} (-$${dollarRisk.toFixed(2)} / ${equityRiskPct.toFixed(2)}% eq)`,
-    `• Target 1 (1.5R): $${target1_5R.toFixed(2)} (+$${profit1_5R.toFixed(2)})`,
-    `• Target 2 (2.0R): $${target2_0R.toFixed(2)} (+$${profit2_0R.toFixed(2)})`,
+    `${isTest ? "🧪 TEST ALERT — " : ""}⚡ CHIZZLE READY TO TRADE: ${ticker} | Live Price: $${livePrice.toFixed(2)} | Confirmed: ${confirmedTime}`,
     ``,
-    `Fidelity OCO: ${orderType} ${shares} @ $${entryPrice.toFixed(2)} | Sell Limit $${target1_5R.toFixed(2)} / Sell Stop $${stopLoss.toFixed(2)}`,
+    `⏳ VALIDITY WINDOW:`,
+    `• Lasts Until: ${expiresAtLabel} (${remainingMinutes} mins) • Max Chase Price: $${maxChasePrice.toFixed(2)} (Auto-cancels if price runs above this)`,
+    ``,
+    `📊 EXECUTION PLAN (${shares} Shares • $${allocated.toFixed(2)} Capital):`,
+    `• ${orderType}: $${entryPrice.toFixed(2)} • Hard Stop (1.0R): $${stopLoss.toFixed(2)} (-$${dollarRisk.toFixed(2)} / ${equityRiskPct.toFixed(2)}% Acct)`,
+    `• Target 1 (1.5R): $${target1_5R.toFixed(2)} (+$${profit1_5R.toFixed(2)} / +${pct1_5R}%) • Target 2 (2.0R): $${target2_0R.toFixed(2)} (+$${profit2_0R.toFixed(2)} / +${pct2_0R}%)`,
+    ``,
+    `📋 FIDELITY OCO:`,
+    `${orderType} ${shares} ${ticker} @ $${entryPrice.toFixed(2)} | OCO: Sell Limit $${target1_5R.toFixed(2)} / Sell Stop $${stopLoss.toFixed(2)}`,
   ].join("\n");
 
   let telegramSent = false;
@@ -160,7 +185,7 @@ export async function dispatchTradeAlert(
           Authorization: `Bearer ${resendKey}`,
         },
         body: JSON.stringify({
-          from: process.env.ALERT_EMAIL_FROM || "Chizzle Engine <alerts@chizzle.app>",
+          from: process.env.ALERT_EMAIL_FROM || "Chizzle Alerts <onboarding@resend.dev>",
           to: [emailTo],
           subject,
           text: textBody,

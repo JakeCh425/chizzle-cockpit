@@ -31,7 +31,12 @@ import { CardThemeSwitcher } from "./CardThemeSwitcher";
 import { PendingRow } from "./PendingRow";
 import { evaluateQualityTradeValidation } from "@/hooks/useQualityTradeValidation";
 import { useStrategyEngine, type ConfirmedHeroTrade } from "@/hooks/useStrategyEngine";
-import { useTradeSetupStore, tradeSetupStore } from "@/lib/useTradeSetupStore";
+import {
+  useTradeSetupStore,
+  tradeSetupStore,
+  evaluateReadyCardLifecycle,
+} from "@/lib/useTradeSetupStore";
+import { triggerGlobalHardRefresh } from "@/lib/wakeRefresh";
 import { useAccountSnapshot } from "./FundingPanel";
 import { useSwingTrades, tradeApi, invalidateTrades } from "@/lib/swingTrades";
 import { useFreshness } from "@/lib/freshness";
@@ -847,6 +852,25 @@ const ReadyExecutionCard = React.memo(function ReadyExecutionCard({
     [entryPrice, effectivePrice, cardMath.t1]
   );
 
+  const marketStoreLastTick = useMarketDataStore((s) => s.lastTickTimestamp);
+  const rawQuoteTs = (d as any).quoteTimestamp ? Date.parse(String((d as any).quoteTimestamp)) : 0;
+  const effectiveQuoteTs = Number.isFinite(rawQuoteTs) && rawQuoteTs > 0 ? rawQuoteTs : marketStoreLastTick;
+
+  const lifecycle = useMemo(
+    () =>
+      evaluateReadyCardLifecycle({
+        livePrice: safeNum(effectivePrice, 0),
+        quoteTimestampMs: effectiveQuoteTs,
+        isMarketOpenNow: marketOpen,
+        isPractice,
+        entryPrice,
+        stopLoss: stopLossPrice,
+        target1_5R: cardMath.t1,
+        confirmedAtMs: setupTimestamps?.confirmedReadyAtMs,
+      }),
+    [effectivePrice, effectiveQuoteTs, marketOpen, isPractice, entryPrice, stopLossPrice, cardMath.t1, setupTimestamps?.confirmedReadyAtMs]
+  );
+
   const halfShares = cardMath.scale50Shares;
   const timeframeTag = String((d as any).timeframe || "1H / 4H").toUpperCase();
   const useFractional = cardMath.isFractional;
@@ -963,11 +987,17 @@ const ReadyExecutionCard = React.memo(function ReadyExecutionCard({
               )}
             </div>
             <div className="text-[10px] font-mono text-slate-400 tabular-nums">
-              {!marketOpen
-                ? "Orders queued for next market open"
-                : setupTimestamps?.confirmedReadyAt
-                ? `Confirmed ${setupTimestamps.confirmedReadyAt}`
-                : `Confirmed ${formattedLastUpdated} CT`}
+              {lifecycle.isStaleQuote ? (
+                <span className="text-amber-300 font-bold">
+                  [ ⚠️ STALE QUOTE — SYNCING LIVE PRICE ]
+                </span>
+              ) : !marketOpen && !isPractice ? (
+                "Orders queued for next market open"
+              ) : (
+                <span className="text-cyan-300/90">
+                  ⏳ Valid for {lifecycle.validity.formattedCountdown} (until {lifecycle.validity.expiresAtLabel}) • Max Entry: ${lifecycle.validity.maxChasePrice.toFixed(2)}
+                </span>
+              )}
               <span className="ml-2 text-slate-500">• {timeframeTag}</span>
             </div>
           </div>
@@ -1252,7 +1282,7 @@ const ReadyExecutionCard = React.memo(function ReadyExecutionCard({
           <button
             type="button"
             onClick={handleCopyTicket}
-            disabled={guardrail.isStale}
+            disabled={guardrail.isStale || lifecycle.isStaleQuote}
             className="flex-1 h-8 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-emerald-400/70 text-emerald-300 font-mono font-bold text-xs uppercase tracking-wider transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:border-slate-700 disabled:text-slate-500"
             data-testid={`button-copy-oco-card-${d.symbol}`}
           >
@@ -2181,11 +2211,19 @@ function ActionCenterInner() {
     globalStore.setSetupStages(nextStages);
   }, [setups]);
 
-  // Rule 3 (Single Filter) + Market-Closed Auto-Purge (when closed & not Practice, clear READY TO TRADE)
+  // Rule 3 (Single Filter) + Market-Closed Auto-Purge + 48h Earnings Auto-Guard
+  const ETF_SKIP_EARNINGS = new Set(["SPY", "QQQ", "SMH", "XLV", "XLE", "XLI", "XLF", "IWM", "DIA"]);
   const readySetups = useMemo(() => {
     if (!isMarketOpenNow && !isPractice) return [];
     return setups
-      .filter((s) => s.stage === "READY" && !lockedSyms.has(s.symbol))
+      .filter((s) => {
+        if (s.stage !== "READY" || lockedSyms.has(s.symbol)) return false;
+        const hrs = (s as any).hoursToEarnings;
+        const hasEarningsRisk =
+          !ETF_SKIP_EARNINGS.has((s.symbol || "").toUpperCase()) &&
+          (Boolean((s as any).earningsWithin48h) || (hrs != null && Number(hrs) <= 48));
+        return !hasEarningsRisk;
+      })
       .sort((a, b) => b.score - a.score);
   }, [setups, lockedSyms, isMarketOpenNow, isPractice]);
 
@@ -2900,17 +2938,42 @@ function ActionCenterInner() {
             </div>
           </div>
 
-          {/* Right Side: STATIC: LAST CLOSE + CardThemeSwitcher + View Controls */}
-          <div className="flex items-center gap-2.5 ml-auto">
-            {/* STATIC: LAST CLOSE / Polling backup badge */}
-            {isStaticClose && (
-              <span
-                className="rounded-md border border-amber-400/60 bg-amber-950/80 px-3 py-1.5 font-mono text-xs font-bold text-amber-300 shadow-sm flex items-center gap-1.5"
-                data-testid="status-console-static-last-close"
-              >
-                <span>[ ⏸️ STATIC: LAST CLOSE ]</span>
-              </span>
-            )}
+          {/* Right Side: Header Telemetry Bar + Force Sync + CardThemeSwitcher + View Controls */}
+          <div className="flex flex-wrap items-center gap-2.5 ml-auto">
+            {/* Single Clean Header Telemetry Pill */}
+            {(() => {
+              const quoteAgeSec =
+                marketStore.lastTickTimestamp > 0
+                  ? Math.max(0, Math.floor((Date.now() - marketStore.lastTickTimestamp) / 1000))
+                  : 0;
+              return (
+                <div
+                  className={`rounded-md border px-3 py-1.5 font-mono text-xs font-bold flex items-center gap-2 ${
+                    isMarketOpenNow
+                      ? "border-emerald-400/50 bg-emerald-950/60 text-emerald-300"
+                      : "border-slate-700 bg-slate-900/90 text-slate-300"
+                  }`}
+                  data-testid="status-console-telemetry"
+                >
+                  <span>
+                    {isMarketOpenNow
+                      ? `🟢 LIVE • Quote ${quoteAgeSec}s old • RTH OPEN`
+                      : "🌙 MARKET CLOSED • LAST CLOSE"}
+                  </span>
+                </div>
+              );
+            })()}
+
+            <button
+              type="button"
+              onClick={() => void triggerGlobalHardRefresh()}
+              className="rounded-md border border-cyan-500/50 bg-cyan-950/50 hover:bg-cyan-900/60 px-2.5 py-1.5 font-mono text-xs font-bold text-cyan-300 cursor-pointer transition-colors"
+              data-testid="button-force-sync"
+              title="Force live quote & snapshot sync"
+            >
+              [ ↻ Force Sync ]
+            </button>
+
             {isPollingBackup && (
               <span
                 className="rounded-md border border-amber-400/80 bg-amber-950/90 px-3 py-1.5 font-mono text-xs font-bold text-amber-300 shadow-sm animate-pulse flex items-center gap-1.5"
@@ -3016,6 +3079,24 @@ function ActionCenterInner() {
               </button>
             </div>
           )}
+          {/* Portfolio Heat / Concurrent Risk Cap (>= 4.0% Equity) */}
+          {(() => {
+            const totalOpenRiskDollars = openTrades.reduce(
+              (sum, t) => sum + safeNum((t as any).riskDollars, 0),
+              0
+            );
+            const portfolioHeatPct = safeEquity > 0 ? (totalOpenRiskDollars / safeEquity) * 100 : 0;
+            if (portfolioHeatPct < 4.0) return null;
+            return (
+              <div
+                className="rounded-xl border border-amber-400/60 bg-amber-950/30 px-4 py-2.5 font-mono text-xs font-bold text-amber-300"
+                data-testid="banner-max-portfolio-heat"
+              >
+                [ 🛡️ MAX PORTFOLIO HEAT REACHED ({portfolioHeatPct.toFixed(1)}%) — MANAGE OPEN TRADES BEFORE ADDING ]
+              </div>
+            );
+          })()}
+
           {/* ═════════════════════════════════════════════════════════════════ */}
           {/* ZONE 1: PROP EXECUTION DESK / MARKET-CLOSED WATCHLIST              */}
           {/* ═════════════════════════════════════════════════════════════════ */}
@@ -3285,7 +3366,23 @@ function ActionCenterInner() {
                     });
                     const visibleEntries = isPractice
                       ? allEntries
-                      : allEntries.filter((item) => item.passesSma10Gate);
+                      : allEntries.filter((item) => {
+                          if (!item.passesSma10Gate) return false;
+                          const ts = tradeSetupStore.getTimestamps(item.d.symbol);
+                          const lc = evaluateReadyCardLifecycle({
+                            livePrice: item.effectivePrice,
+                            quoteTimestampMs: (item.d as any).quoteTimestamp
+                              ? Date.parse(String((item.d as any).quoteTimestamp))
+                              : marketStore.lastTickTimestamp,
+                            isMarketOpenNow,
+                            isPractice,
+                            entryPrice: item.entryPrice,
+                            stopLoss: item.stopLoss,
+                            target1_5R: item.target1,
+                            confirmedAtMs: ts.confirmedReadyAtMs,
+                          });
+                          return lc.removalReason === null;
+                        });
 
                     return visibleEntries.map((item) => (
                       <ReadyExecutionCard

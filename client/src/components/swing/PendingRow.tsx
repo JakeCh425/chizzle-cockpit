@@ -276,6 +276,15 @@ export const PendingRow = React.memo(function PendingRow({
               <span className={`w-1.5 h-1.5 rounded-full ${isBlockedStage ? stageTheme.dotClass : proxTheme.barFill}`} />
               <span>Updated {rowTimestamp} CT</span>
             </div>
+            {!["SPY", "QQQ", "SMH", "XLV", "XLE", "XLI", "XLF", "IWM", "DIA"].includes((d.symbol || "").toUpperCase()) &&
+              (Boolean((d as any).earningsWithin48h) || ((d as any).hoursToEarnings != null && Number((d as any).hoursToEarnings) <= 48)) && (
+              <span
+                className="mt-1 inline-flex w-fit px-2 py-0.5 rounded bg-rose-500/20 border border-rose-500/60 text-rose-300 text-[10px] font-mono font-bold uppercase"
+                data-testid={`badge-earnings-guard-${d.symbol}`}
+              >
+                [ ⚠️ EARNINGS IN {(d as any).hoursToEarnings != null ? `${Math.round(Number((d as any).hoursToEarnings))} HOURS` : "< 48 HOURS"} — HIGH GAP RISK ]
+              </span>
+            )}
           </div>
         </div>
 

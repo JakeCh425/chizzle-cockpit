@@ -20,6 +20,127 @@ export interface SetupStageInfo {
 export interface SetupLifecycleTimestamps {
   entryTouchedAt: string | null;
   confirmedReadyAt: string | null;
+  confirmedReadyAtMs?: number | null;
+}
+
+export interface ReadyValidityWindow {
+  confirmedAtMs: number;
+  confirmedAtLabel: string;
+  expiresAtMs: number;
+  expiresAtLabel: string;
+  remainingMinutes: number;
+  formattedCountdown: string;
+  maxChasePrice: number;
+}
+
+export type ReadyRemovalReason = "EXPIRED" | "CHASED" | "STOP_BREACHED" | null;
+
+export interface ReadyLifecycleStatus {
+  validity: ReadyValidityWindow;
+  isStaleQuote: boolean;
+  quoteAgeSec: number;
+  removalReason: ReadyRemovalReason;
+  removalBadge: string | null;
+}
+
+/**
+ * Computes the sticky READY TO TRADE validity window:
+ * - Expires at the earlier of confirmedAt + 3 hours OR 2:45 PM CT (15m before market close)
+ * - maxChasePrice = min(entry * 1.0075, entry + (target1_5R - entry) * 0.40)
+ */
+export function computeReadyValidityWindow(params: {
+  confirmedAtMs?: number | null;
+  entryPrice: number;
+  target1_5R: number;
+  nowMs?: number;
+}): ReadyValidityWindow {
+  const nowMs = params.nowMs ?? Date.now();
+  const confirmedAtMs = params.confirmedAtMs && params.confirmedAtMs > 0 ? params.confirmedAtMs : nowMs;
+  const threeHoursLater = confirmedAtMs + 3 * 3600_000;
+
+  // Compute today's 2:45 PM CT (14:45 America/Chicago) in epoch ms
+  const ctNowStr = new Date(confirmedAtMs).toLocaleString("en-US", { timeZone: "America/Chicago" });
+  const ctNow = new Date(ctNowStr);
+  const ct245 = new Date(ctNow);
+  ct245.setHours(14, 45, 0, 0);
+  const deltaTo245 = ct245.getTime() - ctNow.getTime();
+  const cutoff245Ms = deltaTo245 > 0 ? confirmedAtMs + deltaTo245 : threeHoursLater;
+
+  const expiresAtMs = Math.min(threeHoursLater, cutoff245Ms);
+  const remainingMs = Math.max(0, expiresAtMs - nowMs);
+  const remainingMinutes = Math.floor(remainingMs / 60_000);
+  const hours = Math.floor(remainingMinutes / 60);
+  const mins = remainingMinutes % 60;
+  const formattedCountdown = hours > 0 ? `${hours}h ${mins}m` : `${mins}m`;
+
+  const entry = Math.max(0, params.entryPrice);
+  const t1 = Math.max(entry, params.target1_5R);
+  const maxChasePrice = Number(
+    Math.min(entry * 1.0075, entry + (t1 - entry) * 0.4).toFixed(2)
+  );
+
+  return {
+    confirmedAtMs,
+    confirmedAtLabel: formatTimeCT(new Date(confirmedAtMs), false),
+    expiresAtMs,
+    expiresAtLabel: formatTimeCT(new Date(expiresAtMs), false),
+    remainingMinutes,
+    formattedCountdown,
+    maxChasePrice,
+  };
+}
+
+/**
+ * Evaluates live-quote freshness (> 60s lock) and the 3 auto-removal triggers
+ * (Time Expired, Moved Above maxChasePrice, or Stop Breached).
+ */
+export function evaluateReadyCardLifecycle(params: {
+  livePrice: number;
+  quoteTimestampMs?: number | null;
+  isMarketOpenNow: boolean;
+  isPractice: boolean;
+  entryPrice: number;
+  stopLoss: number;
+  target1_5R: number;
+  confirmedAtMs?: number | null;
+  nowMs?: number;
+}): ReadyLifecycleStatus {
+  const nowMs = params.nowMs ?? Date.now();
+  const validity = computeReadyValidityWindow({
+    confirmedAtMs: params.confirmedAtMs,
+    entryPrice: params.entryPrice,
+    target1_5R: params.target1_5R,
+    nowMs,
+  });
+
+  const qTs = params.quoteTimestampMs && params.quoteTimestampMs > 0 ? params.quoteTimestampMs : nowMs;
+  const quoteAgeSec = Math.max(0, Math.floor((nowMs - qTs) / 1000));
+  const isStaleQuote = params.isMarketOpenNow && !params.isPractice && nowMs - qTs > 60_000;
+
+  let removalReason: ReadyRemovalReason = null;
+  let removalBadge: string | null = null;
+
+  if (!params.isPractice) {
+    if (nowMs >= validity.expiresAtMs || !params.isMarketOpenNow) {
+      removalReason = "EXPIRED";
+      removalBadge = "[ ⌛ SETUP EXPIRED — AWAITING FRESH SIGNAL ]";
+    } else if (params.livePrice > 0 && params.stopLoss > 0 && params.livePrice <= params.stopLoss) {
+      removalReason = "STOP_BREACHED";
+      removalBadge = "[ 🛑 INVALIDATED — SUPPORT BROKEN ]";
+    } else if (params.livePrice > validity.maxChasePrice && validity.maxChasePrice > 0) {
+      const pctAbove = (((params.livePrice - params.entryPrice) / Math.max(0.01, params.entryPrice)) * 100).toFixed(2);
+      removalReason = "CHASED";
+      removalBadge = `[ 🚀 ENTRY MISSED (+${pctAbove}% ABOVE LIMIT) — DO NOT CHASE ]`;
+    }
+  }
+
+  return {
+    validity,
+    isStaleQuote,
+    quoteAgeSec,
+    removalReason,
+    removalBadge,
+  };
 }
 
 export function formatTimeCT(date: Date = new Date(), withSeconds = true): string {
@@ -165,6 +286,7 @@ class TradeSetupStore {
         [sym]: {
           entryTouchedAt: prev.entryTouchedAt ?? formatTimeCT(new Date(), true),
           confirmedReadyAt: formatTimeCT(new Date(), false),
+          confirmedReadyAtMs: Date.now(),
         },
       },
     };
