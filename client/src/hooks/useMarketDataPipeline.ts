@@ -229,9 +229,13 @@ export function useMarketDataPipeline(watchlist?: string[]) {
     const abortController = new AbortController();
 
     const fetchLatestRestQuotes = async () => {
+      const reqCtrl = new AbortController();
+      const timeoutId = setTimeout(() => reqCtrl.abort(), 6000);
       try {
-        const res = await fetch("/api/prices", { signal: abortController.signal });
+        const res = await fetch("/api/prices", { signal: reqCtrl.signal });
         if (!res.ok) return;
+        const ct = res.headers.get("content-type") || "";
+        if (!ct.toLowerCase().includes("application/json")) return;
         const payload = await res.json();
         if (payload && typeof payload === "object") {
           for (const tick of Object.values(payload)) {
@@ -240,6 +244,8 @@ export function useMarketDataPipeline(watchlist?: string[]) {
         }
       } catch {
         // Ignore transient REST wake-up fetch errors or aborts
+      } finally {
+        clearTimeout(timeoutId);
       }
     };
 

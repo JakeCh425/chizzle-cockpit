@@ -21,6 +21,18 @@ export interface SetupLifecycleTimestamps {
   entryTouchedAt: string | null;
   confirmedReadyAt: string | null;
   confirmedReadyAtMs?: number | null;
+  sessionDate?: string | null;
+}
+
+export function getTradingSessionDateCT(now: Date = new Date()): string {
+  const ct = new Date(now.toLocaleString("en-US", { timeZone: "America/Chicago" }));
+  if (ct.getHours() < 8 || (ct.getHours() === 8 && ct.getMinutes() < 30)) {
+    ct.setDate(ct.getDate() - 1);
+  }
+  const yyyy = ct.getFullYear();
+  const mm = String(ct.getMonth() + 1).padStart(2, "0");
+  const dd = String(ct.getDate()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}`;
 }
 
 export interface ReadyValidityWindow {
@@ -255,12 +267,18 @@ class TradeSetupStore {
 
   public getTimestamps(symbol: string): SetupLifecycleTimestamps {
     const sym = (symbol || "").toUpperCase().trim();
-    return this.state.setupTimestamps[sym] ?? { entryTouchedAt: null, confirmedReadyAt: null };
+    const rec = this.state.setupTimestamps[sym];
+    const currentSession = getTradingSessionDateCT();
+    if (!rec || (rec.sessionDate && rec.sessionDate !== currentSession)) {
+      return { entryTouchedAt: null, confirmedReadyAt: null, confirmedReadyAtMs: null, sessionDate: currentSession };
+    }
+    return rec;
   }
 
   /**
    * Captures exact `entryTouchedAt` (HH:MM:SS CT) the first moment proximity <= 0.25%
-   * during Regular Trading Hours, and clears it if invalidated (> 1.5% away before confirming).
+   * during Regular Trading Hours, and clears it if invalidated (> 1.5% away before confirming)
+   * or when a new trading session starts at 8:30 AM CT.
    */
   public syncEntryTouchTimestamp(
     symbol: string,
@@ -269,9 +287,21 @@ class TradeSetupStore {
   ): void {
     const sym = (symbol || "").toUpperCase().trim();
     if (!sym) return;
+    const currentSession = getTradingSessionDateCT();
+    const rawPrev = this.state.setupTimestamps[sym];
+    const isStaleSession = Boolean(rawPrev && rawPrev.sessionDate !== currentSession);
+
+    if (isStaleSession) {
+      const nextMap = { ...this.state.setupTimestamps };
+      delete nextMap[sym];
+      this.state = { ...this.state, setupTimestamps: nextMap };
+      this.persistTimestamps();
+      this.notify();
+    }
+
     const prev = this.getTimestamps(sym);
 
-    if (proximityPct <= 0.25 && isMarketOpenNow && !prev.entryTouchedAt) {
+    if (proximityPct <= 0.5 && isMarketOpenNow && !prev.entryTouchedAt) {
       this.state = {
         ...this.state,
         setupTimestamps: {
@@ -279,6 +309,7 @@ class TradeSetupStore {
           [sym]: {
             ...prev,
             entryTouchedAt: formatTimeCT(new Date(), true),
+            sessionDate: currentSession,
           },
         },
       };

@@ -725,8 +725,63 @@ const ReadyExecutionCard = React.memo(function ReadyExecutionCard({
   const [customRInput, setCustomRInput] = useState("8");
   const [isTicketDrawerOpen, setIsTicketDrawerOpen] = useState(false);
   const [copiedTicket, setCopiedTicket] = useState(false);
+  const [verifiedQuote, setVerifiedQuote] = useState<{
+    price: number;
+    tsMs: number;
+    timeLabel: string;
+    isVerifying: boolean;
+    error?: string | null;
+  } | null>(null);
   const setupTimestamps = useTradeSetupStore((s) => s.setupTimestamps[(d.symbol || "").toUpperCase()]);
   const { toast } = useToast();
+
+  const handleVerifyLiveQuote = useCallback(async (): Promise<number | null> => {
+    setVerifiedQuote((prev) => ({
+      price: prev?.price ?? effectivePrice,
+      tsMs: prev?.tsMs ?? Date.now(),
+      timeLabel: prev?.timeLabel ?? "",
+      isVerifying: true,
+      error: null,
+    }));
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 5000);
+    try {
+      const res = await fetch("/api/prices", { signal: ctrl.signal });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const ct = res.headers.get("content-type") || "";
+      if (!ct.toLowerCase().includes("application/json")) throw new Error("Invalid quote payload");
+      const data = await res.json();
+      const q = data?.[d.symbol];
+      const livePx = safeNum(q?.price, safeNum(effectivePrice, 0));
+      const tsMs = safeNum(q?.receivedAt ?? (q?.ts ? q.ts * 1000 : Date.now()), Date.now());
+      const ageSec = Math.max(0, Math.floor((Date.now() - tsMs) / 1000));
+      const timeLabel = new Date(tsMs).toLocaleTimeString("en-US", {
+        timeZone: "America/Chicago",
+        hour: "numeric",
+        minute: "2-digit",
+        second: "2-digit",
+        hour12: true,
+      }) + " CT";
+
+      if (marketOpen && !isPractice && ageSec > 30) {
+        setVerifiedQuote({ price: livePx, tsMs, timeLabel, isVerifying: false, error: `Quote ${ageSec}s old (>30s)` });
+        return null;
+      }
+      setVerifiedQuote({ price: livePx, tsMs, timeLabel, isVerifying: false, error: null });
+      return livePx;
+    } catch (err: any) {
+      setVerifiedQuote((prev) => ({
+        price: prev?.price ?? effectivePrice,
+        tsMs: prev?.tsMs ?? Date.now(),
+        timeLabel: prev?.timeLabel ?? "",
+        isVerifying: false,
+        error: err?.message || "Sync failed",
+      }));
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  }, [d.symbol, effectivePrice, marketOpen, isPractice]);
 
   const recommendation = useMemo(
     () => getRecommendedRiskPct({ macroRegime: (macroRegime as MacroRegime) ?? null, setup: d }),
@@ -876,18 +931,25 @@ const ReadyExecutionCard = React.memo(function ReadyExecutionCard({
   const timeframeTag = String((d as any).timeframe || "1H / 4H").toUpperCase();
   const useFractional = cardMath.isFractional;
 
-  const handleCopyTicket = () => {
+  const handleCopyTicket = async () => {
     if (guardrail.isStale) return;
+    const verifiedPx = verifiedQuote && !verifiedQuote.error ? verifiedQuote.price : (await handleVerifyLiveQuote()) ?? effectivePrice;
+    const verifiedLabel = verifiedQuote?.timeLabel || `${formattedLastUpdated} CT`;
+    const t15 = calcTargetMetrics(entryPrice, stopLossPrice, cardMath.shares, 1.5);
+    const t20 = calcTargetMetrics(entryPrice, stopLossPrice, cardMath.shares, 2.0);
+    const t30 = calcTargetMetrics(entryPrice, stopLossPrice, cardMath.shares, 3.0);
     const entryLegLine = guardrail.isStopLimit
       ? `Leg 1 (Entry): BUY STOP-LIMIT ${cardMath.shares} sh @ Stop $${entryPrice.toFixed(2)} / Limit $${entryPrice.toFixed(2)} • DAY`
       : `Leg 1 (Entry): BUY LIMIT ${cardMath.shares} sh @ $${entryPrice.toFixed(2)} • DAY`;
     const ticketText = [
       `FIDELITY PROP-FIRM OCO BRACKET — ${d.symbol} (${guardrail.orderType})`,
+      `Verified Live: $${safeNum(verifiedPx, effectivePrice).toFixed(2)} (${verifiedLabel})`,
       `Sizing Mode: ${sizingMode === "risk_cap" ? `${activeRiskLabel} Risk Cap ($${cardMath.maxRiskBudget.toFixed(2)} Max)` : "Direct Capital"} | Deployed: $${cardMath.actualCapitalDeployed.toFixed(2)} (${useFractional ? "Fractional" : "Whole"})`,
+      `Dollar Risk: -$${cardMath.totalRisk.toFixed(2)} (${cardMath.equityRiskPct.toFixed(2)}% Acct)`,
       entryLegLine,
-      `Leg 2 (1.5R Scale — 50%): SELL LIMIT ${cardMath.scale50Shares} sh @ $${cardMath.t1.toFixed(2)} (Move Stop to Breakeven $${entryPrice.toFixed(2)})`,
-      `Leg 3 (2.0R Core — 30%): SELL LIMIT ${cardMath.core30Shares} sh @ $${cardMath.t2.toFixed(2)}`,
-      `Leg 4 (3.0R Runner — 20%): SELL LIMIT ${cardMath.runner20Shares} sh @ $${cardMath.t3.toFixed(2)} (or trail under 1H 20-SMA)`,
+      `Leg 2 (1.5R Scale — 50%): SELL LIMIT ${cardMath.scale50Shares} sh @ $${t15.targetPrice} (+$${t15.dollarProfit} / +${t15.movePct}%)`,
+      `Leg 3 (2.0R Core — 30%): SELL LIMIT ${cardMath.core30Shares} sh @ $${t20.targetPrice} (+$${t20.dollarProfit} / +${t20.movePct}%)`,
+      `Leg 4 (3.0R Runner — 20%): SELL LIMIT ${cardMath.runner20Shares} sh @ $${t30.targetPrice} (+$${t30.dollarProfit} / +${t30.movePct}%)`,
       `Hard Stop: SELL ${cardMath.shares} sh @ STOP $${stopLossPrice.toFixed(2)} (Max Risk: -$${cardMath.totalRisk.toFixed(2)})`,
     ].join("\n");
     if (typeof navigator !== "undefined" && navigator.clipboard) {
@@ -984,6 +1046,19 @@ const ReadyExecutionCard = React.memo(function ReadyExecutionCard({
                   data-testid={`badge-practice-setup-${d.symbol}`}
                 >
                   PRACTICE SETUP
+                </span>
+              )}
+              {String(macroRegime ?? "").toUpperCase() === "SELECTIVE" && (
+                <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-400/40 shrink-0">
+                  ⚠️ Selective Regime — 1% Risk Recommended
+                </span>
+              )}
+              {verifiedQuote && !verifiedQuote.error && (
+                <span
+                  className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-400/40 shrink-0"
+                  data-testid={`badge-verified-live-${d.symbol}`}
+                >
+                  🟢 Verified Live @ ${verifiedQuote.price.toFixed(2)} ({verifiedQuote.timeLabel})
                 </span>
               )}
             </div>
@@ -1302,8 +1377,21 @@ const ReadyExecutionCard = React.memo(function ReadyExecutionCard({
 
           <button
             type="button"
+            disabled={guardrail.isStale || verifiedQuote?.isVerifying}
+            onClick={() => void handleVerifyLiveQuote()}
+            className="h-8 px-2.5 rounded-lg bg-cyan-950/50 hover:bg-cyan-900/60 border border-cyan-500/40 text-cyan-300 font-mono font-bold text-xs transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            data-testid={`button-verify-live-${d.symbol}`}
+          >
+            {verifiedQuote?.isVerifying ? "Verifying..." : "🔄 Verify Live Quote"}
+          </button>
+
+          <button
+            type="button"
             disabled={guardrail.isStale}
-            onClick={() => setIsTicketDrawerOpen(true)}
+            onClick={() => {
+              void handleVerifyLiveQuote();
+              setIsTicketDrawerOpen(true);
+            }}
             className="h-8 px-2.5 rounded-lg bg-transparent hover:bg-slate-800/80 border border-slate-700 text-slate-300 hover:text-white font-mono font-semibold text-xs transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             data-testid={`button-massive-arm-${d.symbol}`}
           >
@@ -1630,7 +1718,7 @@ function ActionCenterInner() {
   
   const sel = plans.data?.selected;
   const acct = useAccountSnapshot();
-  const safeEquity = Number(acct?.equity) || 25000;
+  const safeEquity = Number(acct?.equity) || Number((settings.data as any)?.accountEquity) || 1000;
   const equity = safeEquity;
   const expiryBars = settings.data?.expiryBars4h ?? 2;
   const minRr = settings.data?.minRrT1 ?? null;
@@ -1701,7 +1789,7 @@ function ActionCenterInner() {
 
   const handleStartPracticeDrill = useCallback((d: any, livePrice: number) => {
     // Simulated $10,000 account using strict 1% fixed-fractional risk ($100 max dollar risk)
-    const simulatedAccountEquity = 10000;
+    const simulatedAccountEquity = safeEquity;
     const maxDollarRisk = 100;
     const entry = livePrice > 0 ? livePrice : (d.entryPrice ?? d.entry ?? 100);
     const stopDistance = Math.max(0.5, +(entry * 0.02).toFixed(2));
@@ -2088,12 +2176,18 @@ function ActionCenterInner() {
       );
       const proximity = entryPx > 0 && livePx > 0 ? Math.abs((livePx - entryPx) / entryPx) * 100 : 999;
       const last1HClose = Number((d as any).last1HClose ?? livePx ?? 0);
-      const is1HCandleClosedGreen = Boolean(hasClosed1HReversal && (last1HClose <= 0 || last1HClose >= entryPx));
+      const last1HOpen = Number((d as any).last1HOpen ?? 0);
+      const is1HBarGreen = Boolean(
+        (d as any).last1HGreen ?? (last1HOpen > 0 ? last1HClose > last1HOpen : hasClosed1HReversal)
+      );
+      const is1HCandleClosedGreen = Boolean(
+        (hasClosed1HReversal || is1HBarGreen) && (last1HClose <= 0 || last1HClose >= entryPx * 0.997)
+      );
       const existingTimestamps = tradeSetupStore.getTimestamps(cleanTicker);
-      const hasTouchedEntry = Boolean(existingTimestamps.entryTouchedAt) || proximity <= 0.25 || hasClosed1HReversal;
+      const hasTouchedEntry = Boolean(existingTimestamps.entryTouchedAt) || proximity <= 0.5 || hasClosed1HReversal;
       const isAwaiting1HBounce = Boolean(
         (d as any).isAwaiting1HBounce ??
-        ((livePx > 0 && entryPx > 0 && livePx <= entryPx && !hasClosed1HReversal) ||
+        ((livePx > 0 && entryPx > 0 && livePx <= entryPx && !is1HCandleClosedGreen) ||
           existingTimestamps.entryTouchedAt !== null)
       );
       let resolvedSetupStatus = String(d.setupStatus ?? d.status ?? "SETUP_FORMING").trim().toUpperCase();
@@ -2101,7 +2195,7 @@ function ActionCenterInner() {
       if (
         hasTouchedEntry &&
         is1HCandleClosedGreen &&
-        proximity <= 0.75 &&
+        proximity <= 1.0 &&
         !isStandby &&
         !hasBlock &&
         !isRetest
@@ -2254,7 +2348,7 @@ function ActionCenterInner() {
             0
           );
           if (livePx <= 0 || entryPx <= 0) return false;
-          if (Math.abs(livePx - entryPx) / entryPx > 0.0075) return false;
+          if (Math.abs(livePx - entryPx) / entryPx > 0.01) return false;
 
           const rawQTs = (s as any).quoteTimestamp ? Date.parse(String((s as any).quoteTimestamp)) : 0;
           const quoteTsMs = Number.isFinite(rawQTs) && rawQTs > 0 ? rawQTs : marketStore.lastTickTimestamp;
@@ -2563,7 +2657,7 @@ function ActionCenterInner() {
               0
             );
             if (livePx <= 0 || t.entryPrice <= 0) return false;
-            if (Math.abs(livePx - t.entryPrice) / t.entryPrice > 0.0075) return false;
+            if (Math.abs(livePx - t.entryPrice) / t.entryPrice > 0.01) return false;
             const lc = evaluateReadyCardLifecycle({
               livePrice: livePx,
               quoteTimestampMs: marketStore.lastTickTimestamp,

@@ -322,10 +322,68 @@ export interface ClampedSharesResult {
   maxAllowedCapitalByRisk: number;
 }
 
+export interface PositionParams {
+  accountEquity: number;
+  capitalInput: number;
+  entryPrice: number;
+  stopPrice: number;
+  riskPct: number;
+  sizingMode: "RISK_CAP" | "CAPITAL";
+  isFractional: boolean;
+}
+
+export interface PositionResult {
+  shares: number;
+  allocated: number;
+  dollarRisk: number;
+  eqRiskPct: number;
+  maxRiskBudget: number;
+  isRiskClamped: boolean;
+}
+
 /**
- * Risk-First Position Sizing:
- * - In "risk_cap" mode: shares = floor(maxDollarRisk / riskPerShare), capped only by available buying power.
- * - In "capital" mode: shares derived from userCapitalInput / entryPrice, capped by available buying power.
+ * Single-Source-of-Truth Position Calculator:
+ * Enforces strict dual clamp so shares NEVER exceed what capitalInput can buy
+ * nor exceed the accountEquity * riskPct budget in RISK_CAP mode.
+ */
+export function calculatePosition({
+  accountEquity,
+  capitalInput,
+  entryPrice,
+  stopPrice,
+  riskPct,
+  sizingMode,
+  isFractional,
+}: PositionParams): PositionResult {
+  const safeEquity = Math.max(0, safeNum(accountEquity, 0));
+  const safeCapital = Math.max(0, safeNum(capitalInput, 0));
+  const safeEntry = safeNum(entryPrice, 0);
+  const safeStop = safeNum(stopPrice, 0);
+  const riskPerShare = Math.abs(safeEntry - safeStop);
+  const maxRiskBudget = Number((safeEquity * riskPct).toFixed(2));
+
+  if (safeEntry <= 0 || riskPerShare <= 0 || safeCapital <= 0) {
+    return { shares: 0, allocated: 0, dollarRisk: 0, eqRiskPct: 0, maxRiskBudget, isRiskClamped: false };
+  }
+
+  const capitalShares = safeCapital / safeEntry;
+  const riskShares = maxRiskBudget / riskPerShare;
+  const rawShares =
+    sizingMode === "CAPITAL" ? capitalShares : Math.min(capitalShares, riskShares);
+
+  const shares = isFractional ? Number(rawShares.toFixed(3)) : Math.floor(rawShares);
+  const allocated = Number((shares * safeEntry).toFixed(2));
+  const dollarRisk = Number((shares * riskPerShare).toFixed(2));
+  const eqRiskPct = safeEquity > 0 ? Number(((dollarRisk / safeEquity) * 100).toFixed(2)) : 0;
+  const isRiskClamped = sizingMode === "RISK_CAP" && riskShares < capitalShares;
+
+  return { shares, allocated, dollarRisk, eqRiskPct, maxRiskBudget, isRiskClamped };
+}
+
+/**
+ * Dual-Constraint Position Sizing:
+ * - In "risk_cap" mode: Math.min(capitalShares, riskShares) so allocated <= userCapitalInput is ALWAYS true.
+ * - In "capital" mode: capitalShares (capped by availableBuyingPower if provided).
  */
 export function calculateClampedShares({
   totalAccountEquity,
@@ -346,62 +404,48 @@ export function calculateClampedShares({
   riskPct?: number;
   sizingMode?: SizingMode;
 }): ClampedSharesResult {
-  const maxRiskBudget = Number((Math.max(0, totalAccountEquity) * riskPct).toFixed(2));
+  const safeEquity = Math.max(0, safeNum(totalAccountEquity, 0));
+  const safeCapital = Math.max(0, safeNum(userCapitalInput, 0));
+  const pos = calculatePosition({
+    accountEquity: safeEquity,
+    capitalInput: safeCapital,
+    entryPrice,
+    stopPrice: stopLossPrice,
+    riskPct,
+    sizingMode: sizingMode === "capital" ? "CAPITAL" : "RISK_CAP",
+    isFractional,
+  });
+
   const riskPerShare = Math.abs(entryPrice - stopLossPrice);
-
-  if (entryPrice <= 0 || riskPerShare <= 0) {
-    return {
-      shares: 0,
-      maxRiskBudget,
-      actualDollarRisk: 0,
-      actualEquityRiskPct: 0,
-      capitalAllocated: 0,
-      isRiskClamped: false,
-      exceedsRiskCap: false,
-      maxAllowedCapitalByRisk: 0,
-    };
-  }
-
-  const rawRiskShares = maxRiskBudget / riskPerShare;
+  const rawRiskShares = riskPerShare > 0 ? pos.maxRiskBudget / riskPerShare : 0;
   const effectiveBuyingPower =
-    availableBuyingPower != null && availableBuyingPower > 0
-      ? availableBuyingPower
-      : Math.max(0, totalAccountEquity);
-  const rawBuyingPowerShares =
-    effectiveBuyingPower > 0 ? effectiveBuyingPower / entryPrice : rawRiskShares;
-  const rawCapitalShares = Math.max(0, userCapitalInput) / entryPrice;
+    availableBuyingPower != null && availableBuyingPower > 0 ? availableBuyingPower : safeCapital;
+  const maxSharesByBp =
+    entryPrice > 0 && effectiveBuyingPower > 0 ? effectiveBuyingPower / entryPrice : pos.shares;
 
-  const targetRawShares =
-    sizingMode === "capital"
-      ? effectiveBuyingPower > 0
-        ? Math.min(rawCapitalShares, rawBuyingPowerShares)
-        : rawCapitalShares
-      : Math.min(rawRiskShares, rawBuyingPowerShares);
+  const finalShares =
+    sizingMode === "capital" && availableBuyingPower != null && availableBuyingPower > 0
+      ? isFractional
+        ? Number(Math.min(pos.shares, maxSharesByBp).toFixed(3))
+        : Math.floor(Math.min(pos.shares, maxSharesByBp))
+      : pos.shares;
 
-  const shares = isFractional
-    ? Number(targetRawShares.toFixed(3))
-    : Math.floor(targetRawShares);
-
-  const capitalAllocated = Number((shares * entryPrice).toFixed(2));
-  const actualDollarRisk = Number((shares * riskPerShare).toFixed(2));
+  const capitalAllocated = Number((finalShares * entryPrice).toFixed(2));
+  const actualDollarRisk = Number((finalShares * riskPerShare).toFixed(2));
   const actualEquityRiskPct =
-    totalAccountEquity > 0
-      ? Number(((actualDollarRisk / totalAccountEquity) * 100).toFixed(2))
-      : 0;
-
-  const isRiskClamped = sizingMode === "risk_cap" && rawRiskShares > rawBuyingPowerShares;
-  const exceedsRiskCap = sizingMode === "capital" && actualDollarRisk > maxRiskBudget;
+    safeEquity > 0 ? Number(((actualDollarRisk / safeEquity) * 100).toFixed(2)) : 0;
+  const exceedsRiskCap = sizingMode === "capital" && actualDollarRisk > pos.maxRiskBudget;
   const maxAllowedCapitalByRisk = isFractional
     ? Number((rawRiskShares * entryPrice).toFixed(2))
     : Math.floor(rawRiskShares) * entryPrice;
 
   return {
-    shares,
-    maxRiskBudget,
+    shares: finalShares,
+    maxRiskBudget: pos.maxRiskBudget,
     actualDollarRisk,
     actualEquityRiskPct,
     capitalAllocated,
-    isRiskClamped,
+    isRiskClamped: pos.isRiskClamped,
     exceedsRiskCap,
     maxAllowedCapitalByRisk,
   };
