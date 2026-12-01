@@ -188,6 +188,7 @@ export function getMarketCyclePhase(isOpenNow: boolean, now: Date = new Date()):
 export function get1HCandleCountdown(now: Date = new Date()): {
   minutes: number;
   seconds: number;
+  totalSeconds: number;
   formatted: string;
 } {
   const secsIntoHour = now.getMinutes() * 60 + now.getSeconds();
@@ -197,6 +198,7 @@ export function get1HCandleCountdown(now: Date = new Date()): {
   return {
     minutes,
     seconds,
+    totalSeconds: remaining,
     formatted: `${minutes}m ${String(seconds).padStart(2, "0")}s left`,
   };
 }

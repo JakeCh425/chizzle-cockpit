@@ -22,8 +22,74 @@ import { normalizeList, riskNote, selectUniverse } from "./universe";
 import { isSetupScoreEnabled, isUnifiedSwingEnabled } from "../featureFlags";
 import { planChangeOf, targetDefaultError } from "@shared/practicePlan";
 import type { LivePermission } from "@shared/readyAlerts";
+import { ProxyAgent, fetch as undiciFetch } from "undici";
 
 const nowSec = () => Math.floor(Date.now() / 1000);
+
+// ─── 48-Hour Earnings Auto-Guard (Finnhub Calendar Cache) ───────────────────
+const ETF_SKIP_EARNINGS = new Set(["SPY", "QQQ", "SMH", "XLE", "XLV", "XLI", "XLF", "IWM", "DIA"]);
+const EARNINGS_PROXY_URL = process.env.HTTPS_PROXY || process.env.https_proxy || "";
+const earningsProxyDispatcher = EARNINGS_PROXY_URL ? new ProxyAgent({ uri: EARNINGS_PROXY_URL }) : null;
+const earnings48hCache = new Map<string, { checkedAt: number; within48h: boolean; hoursToEarnings: number | null; nextEarningsDate: string | null }>();
+const EARNINGS_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+
+async function checkEarningsWithin48h(symbol: string): Promise<{ within48h: boolean; hoursToEarnings: number | null; nextEarningsDate: string | null }> {
+  const sym = symbol.toUpperCase();
+  if (ETF_SKIP_EARNINGS.has(sym)) {
+    return { within48h: false, hoursToEarnings: null, nextEarningsDate: null };
+  }
+  const cached = earnings48hCache.get(sym);
+  if (cached && Date.now() - cached.checkedAt < EARNINGS_CACHE_TTL_MS) {
+    return { within48h: cached.within48h, hoursToEarnings: cached.hoursToEarnings, nextEarningsDate: cached.nextEarningsDate };
+  }
+  try {
+    const start = new Date();
+    const end = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
+    const from = start.toISOString().slice(0, 10);
+    const to = end.toISOString().slice(0, 10);
+    const tokenParam = !EARNINGS_PROXY_URL && process.env.FINNHUB_API_KEY
+      ? `&token=${encodeURIComponent(process.env.FINNHUB_API_KEY)}`
+      : "";
+    const url = `https://finnhub.io/api/v1/calendar/earnings?from=${from}&to=${to}&symbol=${encodeURIComponent(sym)}${tokenParam}`;
+    const res = earningsProxyDispatcher
+      ? await undiciFetch(url, { headers: { Accept: "application/json" }, dispatcher: earningsProxyDispatcher })
+      : await fetch(url, { headers: { Accept: "application/json" } });
+    if (!res.ok) {
+      const empty = { checkedAt: Date.now(), within48h: false, hoursToEarnings: null, nextEarningsDate: null };
+      earnings48hCache.set(sym, empty);
+      return empty;
+    }
+    const j: any = await res.json();
+    const list: any[] = Array.isArray(j?.earningsCalendar) ? j.earningsCalendar : [];
+    const nowMs = Date.now();
+    let bestHours: number | null = null;
+    let bestDate: string | null = null;
+    for (const item of list) {
+      if (!item?.date) continue;
+      // Default to 16:00 ET (21:00 UTC) unless BMO ("bmo" -> 08:30 ET / 13:30 UTC)
+      const hourPart = String(item.hour || "").toLowerCase() === "bmo" ? "13:30:00Z" : "21:00:00Z";
+      const ts = Date.parse(`${item.date}T${hourPart}`);
+      if (!Number.isFinite(ts)) continue;
+      const hrs = (ts - nowMs) / 3_600_000;
+      if (hrs >= -6 && hrs <= 48 && (bestHours === null || hrs < bestHours)) {
+        bestHours = Math.max(0, Math.round(hrs));
+        bestDate = String(item.date);
+      }
+    }
+    const result = {
+      checkedAt: Date.now(),
+      within48h: bestHours !== null && bestHours <= 48,
+      hoursToEarnings: bestHours,
+      nextEarningsDate: bestDate,
+    };
+    earnings48hCache.set(sym, result);
+    return result;
+  } catch {
+    const empty = { checkedAt: Date.now(), within48h: false, hoursToEarnings: null, nextEarningsDate: null };
+    earnings48hCache.set(sym, empty);
+    return empty;
+  }
+}
 
 // ─── Settings ────────────────────────────────────────────────────────────────
 export const settingsPatchSchema = z.object({
@@ -225,10 +291,11 @@ async function refreshSymbol(sym: string, exchange: string, s: SwingSettings, ke
   if (running) return running;
   const p = (async () => {
     const now = nowSec(), t0 = Date.now();
-    const [h1, d1, q] = await Promise.all([
+    const [h1, d1, q, earningsGuard] = await Promise.all([
       timed("vendor", "bars:1h", sym, () => fetch1H(sym), (r) => `${r.source ?? "none"} ${r.bars.length} bars`),
       timed("vendor", "bars:daily", sym, () => fetchDaily(sym), (r) => `${r.source ?? "none"} ${r.bars.length} bars`),
       timed("vendor", "quote", sym, () => fetchQuote(sym), (r) => r?.source ?? "none"),
+      checkEarningsWithin48h(sym),
     ]);
     const lastClosed = tag1H(h1.bars, now, true).filter((b) => b.closed).pop() ?? null;
     const reference = await timed("vendor", "reference", sym, async () => (await tvReference(sym, now)) ?? (h1.source ? await secondVendorReference(sym, h1.source, now, lastClosed?.end ?? null) : null), (r) => r?.source ?? "none");
@@ -239,6 +306,19 @@ async function refreshSymbol(sym: string, exchange: string, s: SwingSettings, ke
     const source = h1.bars.length ? h1.source : prev?.source ?? null;
     const tr = Date.now();
     const res = runRules(sym, exchange, bars1h, daily, q ? { price: q.price, ts: q.ts } : null, reference, s, now, source);
+    if (earningsGuard.within48h) {
+      (res.decision as any).earningsWithin48h = true;
+      (res.decision as any).hoursToEarnings = earningsGuard.hoursToEarnings;
+      (res.decision as any).nextEarningsDate = earningsGuard.nextEarningsDate;
+      if (res.decision.setupStatus === "READY_TO_TRADE") {
+        res.decision.setupStatus = "SETUP_CONFIRMED";
+        res.decision.riskLabel = "EARNINGS IN <48H — HIGH GAP RISK";
+        res.decision.whyNotReady = [
+          `Earnings within 48h (${earningsGuard.nextEarningsDate ?? "upcoming"}) — auto-promotion to Ready to Trade blocked due to high gap risk.`,
+          ...(res.decision.whyNotReady || []),
+        ];
+      }
+    }
     recordSpan({ at: new Date(tr).toISOString(), symbol: sym, kind: "rules", label: "rules", ms: Date.now() - tr, ok: true });
     const failed = [!h1.bars.length && "1H bars", !d1.bars.length && "daily bars", !q && "quote"].filter(Boolean) as string[];
     recordSpan({ at: new Date(t0).toISOString(), symbol: sym, kind: "eval", label: "eval:total", ms: Date.now() - t0, ok: !failed.length, note: `${source ?? "none"} · ${res.decision.setupStatus} · ${res.decision.dataStatus}${failed.length ? ` · failed: ${failed.join(", ")}` : ""}` });

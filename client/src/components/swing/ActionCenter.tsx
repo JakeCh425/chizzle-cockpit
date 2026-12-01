@@ -3,6 +3,7 @@
 // PRACTICE ONLY — ANALYSIS, NOT FINANCIAL ADVICE.
 
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { useLocation } from "wouter";
 import { motion } from "framer-motion";
 import { evaluateExecutionGating } from "@/lib/executionGating";
 import { useQuery, useMutation } from "@tanstack/react-query";
@@ -2014,6 +2015,16 @@ function ActionCenterInner() {
       return false;
     }
 
+    // 48-Hour Earnings Auto-Guard (skip major sector/index ETFs)
+    const etfSkipSet = new Set(["SPY", "QQQ", "SMH", "XLV", "XLE", "XLI", "XLF", "IWM", "DIA"]);
+    const hrsToEarnings = (d as any).hoursToEarnings;
+    if (
+      !etfSkipSet.has((d.symbol || "").toUpperCase()) &&
+      (Boolean((d as any).earningsWithin48h) || (hrsToEarnings != null && Number(hrsToEarnings) <= 48))
+    ) {
+      return false;
+    }
+
     // Strict execution proximity gate (Max 0.75% chase tolerance)
     const ext = getSetupPriceExtension(d);
     if (!ext.isWithinRange) {
@@ -2495,7 +2506,19 @@ function ActionCenterInner() {
   }, [confirmedSymSet]);
 
   // ─── Section 1: Watchlist & Chart State ───
+  const [, setLocation] = useLocation();
   const [selectedTicker, setSelectedTicker] = useState<string>("SPY");
+
+  const handleView1HChart = useCallback(
+    (sym: string) => {
+      setSelectedTicker(sym);
+      global?.setActiveTicker?.(sym);
+      marketStore.setActiveTicker?.(sym);
+      global?.setTimeframe?.("1H");
+      setLocation("/engine");
+    },
+    [global, marketStore, setLocation]
+  );
   const [newTickerInput, setNewTickerInput] = useState("");
   const [chartTf, setChartTf] = useState<Tf>("4H");
   const [chartScope, setChartScope] = useState<"CURRENT" | "LAST5" | "ALL">("CURRENT");
@@ -3886,6 +3909,7 @@ function ActionCenterInner() {
                           onUpdateCapital={handleUpdateCapital}
                           onUpdateRiskPct={handleUpdateRiskPct}
                           onPassSetup={handlePassSetup}
+                          onView1HChart={handleView1HChart}
                           isPractice={isPractice}
                           onStartPracticeDrill={handleStartPracticeDrill}
                           getSetupPriceExtension={getSetupPriceExtension}
@@ -3962,6 +3986,7 @@ function ActionCenterInner() {
                                 onUpdateCapital={handleUpdateCapital}
                                 onUpdateRiskPct={handleUpdateRiskPct}
                                 onPassSetup={handlePassSetup}
+                                onView1HChart={handleView1HChart}
                                 isPractice={isPractice}
                                 onStartPracticeDrill={handleStartPracticeDrill}
                                 getSetupPriceExtension={getSetupPriceExtension}

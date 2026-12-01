@@ -38,6 +38,7 @@ export interface PendingRowProps {
   onUpdateCapital?: (symbol: string, capital: number) => void;
   onUpdateRiskPct?: (symbol: string, riskPct: number) => void;
   onPassSetup?: (ticker: string) => void;
+  onView1HChart?: (ticker: string) => void;
   isPractice?: boolean;
   onStartPracticeDrill?: (d: SwingDecision, price: number) => void;
   getSetupPriceExtension?: (d: any) => any;
@@ -58,6 +59,7 @@ export const PendingRow = React.memo(function PendingRow({
   onUpdateCapital,
   onUpdateRiskPct,
   onPassSetup,
+  onView1HChart,
   isPractice = false,
   onStartPracticeDrill,
   getSetupPriceExtension,
@@ -238,7 +240,12 @@ export const PendingRow = React.memo(function PendingRow({
   const isCloseToEntry = proximity <= 1.5;
   const proximityBarPct = isBlockedStage ? Math.max(10, Math.min(100, 100 - proximity * 10)) : proxTheme.barWidthPct;
   const cardBorderClass = isBlockedStage ? stageTheme.cardGlowClass : proxTheme.leftBorder;
-  const activeBadgeClass = isBlockedStage ? stageTheme.badgeClass : proxTheme.badgeClass;
+  const isPreClosePulse = !isBlockedStage && proxTheme.tier === "IN_ZONE" && countdown.totalSeconds <= 300;
+  const activeBadgeClass = isBlockedStage
+    ? stageTheme.badgeClass
+    : isPreClosePulse
+    ? "animate-pulse border border-amber-400 text-amber-200 bg-amber-500/20 font-bold"
+    : proxTheme.badgeClass;
   const activeBadgeLabel = isBlockedStage
     ? stageTheme.label
     : proxTheme.tier === "IN_ZONE"
@@ -282,7 +289,7 @@ export const PendingRow = React.memo(function PendingRow({
                 className="mt-1 inline-flex w-fit px-2 py-0.5 rounded bg-rose-500/20 border border-rose-500/60 text-rose-300 text-[10px] font-mono font-bold uppercase"
                 data-testid={`badge-earnings-guard-${d.symbol}`}
               >
-                [ ⚠️ EARNINGS IN {(d as any).hoursToEarnings != null ? `${Math.round(Number((d as any).hoursToEarnings))} HOURS` : "< 48 HOURS"} — HIGH GAP RISK ]
+                [ ⚠️ EARNINGS IN &lt;48H — HIGH GAP RISK ]
               </span>
             )}
           </div>
@@ -522,68 +529,88 @@ export const PendingRow = React.memo(function PendingRow({
       </div>
 
       {/* Col 6: AI Insights Action & Practice Simulator Trigger & Pass */}
-      <div className="flex items-center gap-2 shrink-0 justify-end">
-        {/* Pass / Move to Watchlist Button */}
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onPassSetup?.(setup.ticker || d.symbol);
-          }}
-          className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-700 bg-slate-900/90 hover:bg-slate-800 text-slate-400 hover:text-slate-200 transition-colors text-xs font-mono font-medium cursor-pointer shadow-sm shrink-0"
-          data-testid={`button-pass-setup-${d.symbol}`}
-          title={`Pass on ${d.symbol} and move to Passed Watchlist`}
-        >
-          <span>[ ⨯ Pass & Watch ]</span>
-        </button>
-
-        {/* Clean Hover Tooltip (Lucide Info Icon) */}
-        <div
-          className="relative group/tip bg-slate-900 border border-slate-700 text-slate-300 text-xs font-mono px-3 py-1.5 rounded-lg flex items-center gap-2 cursor-pointer shadow-sm hover:border-cyan-500/50"
-          data-testid={`badge-waiting-ai-tip-${d.symbol}`}
-          title={aiTip}
-        >
-          <Info className="w-4 h-4 text-cyan-400 shrink-0" />
-          <span className="text-slate-400 font-semibold text-xs hidden xl:inline">AI Analysis</span>
-
-          {/* Sleek Tooltip Popover on Hover */}
-          <div className="absolute bottom-full right-0 mb-2 hidden group-hover/tip:flex flex-col gap-1.5 z-40 w-80 p-3 rounded-xl bg-slate-950 border border-slate-700 shadow-2xl text-xs text-slate-200 pointer-events-none">
-            <div className="font-bold text-white flex items-center gap-1.5">
-              <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
-              <span>AI Quantitative Diagnosis</span>
-            </div>
-            <div className="text-slate-300">{aiTip}</div>
-            <div className="pt-1 border-t border-slate-800 text-[11px] text-slate-400">
-              {isHardBlock ? (
-                <span>[ 🔒 Blocked by 4H 50-SMA Ceiling • Stand Down ]</span>
-              ) : isExtended ? (
-                <span>
-                  [ ⏳ Too High — Wait for Pullback to ${targetSma.toFixed(2)} ]
-                  <span className="sr-only">[ ⏳ Too High (+{ext.extensionPercent.toFixed(1)}% above 20-SMA) • Wait for Pullback ]</span>
-                </span>
-              ) : (
-                <span>[ 🎯 Testing 20-SMA Support (${targetSma.toFixed(2)}) • Waiting for 1H Green Candle ]</span>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Beginner Practice Simulator Drill Trigger */}
-        {isPractice && onStartPracticeDrill && (
+      <div className="flex flex-col items-end gap-2 shrink-0">
+        <div className="flex items-center gap-2 justify-end">
+          {/* Pass / Move to Watchlist Button */}
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              onStartPracticeDrill(d, effectivePrice);
+              onPassSetup?.(setup.ticker || d.symbol);
             }}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#FFB800] bg-amber-500/20 text-[#FFB800] hover:bg-amber-500/30 transition-all text-xs font-mono font-bold tracking-wider uppercase cursor-pointer shadow-sm shrink-0"
-            data-testid={`button-practice-drill-${d.symbol}`}
-            title={`Simulate 1H Green Candle bounce confirmation for ${d.symbol} in Practice Sandbox`}
+            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-700 bg-slate-900/90 hover:bg-slate-800 text-slate-400 hover:text-slate-200 transition-colors text-xs font-mono font-medium cursor-pointer shadow-sm shrink-0"
+            data-testid={`button-pass-setup-${d.symbol}`}
+            title={`Pass on ${d.symbol} and move to Passed Watchlist`}
           >
-            <Zap className="w-3.5 h-3.5 fill-[#FFB800] text-[#FFB800]" />
-            <span>[ 🎮 Run Practice Drill ]</span>
+            <span>[ ⨯ Pass & Watch ]</span>
           </button>
-        )}
+
+          {/* Clean Hover Tooltip (Lucide Info Icon) */}
+          <div
+            className="relative group/tip bg-slate-900 border border-slate-700 text-slate-300 text-xs font-mono px-3 py-1.5 rounded-lg flex items-center gap-2 cursor-pointer shadow-sm hover:border-cyan-500/50"
+            data-testid={`badge-waiting-ai-tip-${d.symbol}`}
+            title={aiTip}
+          >
+            <Info className="w-4 h-4 text-cyan-400 shrink-0" />
+            <span className="text-slate-400 font-semibold text-xs hidden xl:inline">AI Analysis</span>
+
+            {/* Sleek Tooltip Popover on Hover */}
+            <div className="absolute bottom-full right-0 mb-2 hidden group-hover/tip:flex flex-col gap-1.5 z-40 w-80 p-3 rounded-xl bg-slate-950 border border-slate-700 shadow-2xl text-xs text-slate-200 pointer-events-none">
+              <div className="font-bold text-white flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
+                <span>AI Quantitative Diagnosis</span>
+              </div>
+              <div className="text-slate-300">{aiTip}</div>
+              <div className="pt-1 border-t border-slate-800 text-[11px] text-slate-400">
+                {isHardBlock ? (
+                  <span>[ 🔒 Blocked by 4H 50-SMA Ceiling • Stand Down ]</span>
+                ) : isExtended ? (
+                  <span>
+                    [ ⏳ Too High — Wait for Pullback to ${targetSma.toFixed(2)} ]
+                    <span className="sr-only">[ ⏳ Too High (+{ext.extensionPercent.toFixed(1)}% above 20-SMA) • Wait for Pullback ]</span>
+                  </span>
+                ) : (
+                  <span>[ 🎯 Testing 20-SMA Support (${targetSma.toFixed(2)}) • Waiting for 1H Green Candle ]</span>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 justify-end">
+          {/* 1-Click Jump to Master 1H Chart in Wealth Studio */}
+          {onView1HChart && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onView1HChart(d.symbol);
+              }}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 hover:text-cyan-200 transition-colors text-xs font-mono font-bold cursor-pointer shadow-sm shrink-0"
+              data-testid={`button-view-1h-chart-${d.symbol}`}
+              title={`Open ${d.symbol} on 1H timeframe in Wealth Studio`}
+            >
+              <span>[ 📈 View 1H Chart ]</span>
+            </button>
+          )}
+
+          {/* Beginner Practice Simulator Drill Trigger */}
+          {isPractice && onStartPracticeDrill && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onStartPracticeDrill(d, effectivePrice);
+              }}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#FFB800] bg-amber-500/20 text-[#FFB800] hover:bg-amber-500/30 transition-all text-xs font-mono font-bold tracking-wider uppercase cursor-pointer shadow-sm shrink-0"
+              data-testid={`button-practice-drill-${d.symbol}`}
+              title={`Simulate 1H Green Candle bounce confirmation for ${d.symbol} in Practice Sandbox`}
+            >
+              <Zap className="w-3.5 h-3.5 fill-[#FFB800] text-[#FFB800]" />
+              <span>[ 🎮 Run Practice Drill ]</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Explicit "Current Status -> Next Action" Flow Strip */}
