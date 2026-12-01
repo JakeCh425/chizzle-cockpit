@@ -10,6 +10,7 @@
 // ============================================================================
 import type { Response } from "express";
 import { storage } from "./storage";
+import { isUSMarketOpenCT } from "./marketHours";
 import { ProxyAgent, fetch as undiciFetch } from "undici";
 import { WebSocketServer, WebSocket } from "ws";
 import type { Server as HttpServer } from "node:http";
@@ -650,15 +651,8 @@ function commitQuote(q: Quote) {
   quotes.set(q.symbol, q);
   lastPollOk.set(q.symbol, q.receivedAt);
   lastFetchAt = q.receivedAt;
-  // Persist tick history (best-effort, fire-and-forget async)
+  // Store tick history in RAM only (zero Neon Postgres writes per tick)
   storage.appendPriceTick({ symbol: q.symbol, price: q.price, ts: Math.floor(q.receivedAt / 1000) }).catch(() => {});
-  // Update tickers table currentPrice so other pages without SSE still see fresh values.
-  // VIXY is an internal regime input and is NOT in the tickers table.
-  if (WATCHLIST_SYMS.includes(q.symbol)) {
-    storage.getTickerBySymbol(q.symbol).then(t => {
-      if (t) return storage.updateTicker(t.id, { currentPrice: q.price });
-    }).catch(() => {});
-  }
   // Broadcast tick for all symbols to both SSE and WebSocket clients
   broadcast({ type: "tick", quote: q });
 }
@@ -704,6 +698,10 @@ export function removeSseClient(res: Response) {
 let symbolIdx = 0;
 async function pollOnce() {
   if (pollerStoppedFlag) return;
+  if (!isUSMarketOpenCT()) {
+    setTimeout(pollOnce, 60_000);
+    return;
+  }
   const cadenceSec = activeCadenceSec();
 
   if (TIINGO_TOKEN && !isCooling("tiingo-iex")) {

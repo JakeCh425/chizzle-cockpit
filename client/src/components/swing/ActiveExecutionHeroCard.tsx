@@ -328,7 +328,7 @@ export function ActiveExecutionHeroCard({
           {/* Col 3: Target 1 (1.5R) */}
           <div className="flex flex-col border-l border-slate-800/80 pl-3">
             <span className="text-[11px] font-mono uppercase tracking-wider text-emerald-400 font-semibold">
-              TARGET 1 (1.5R)
+              TARGET 1
             </span>
             <span className="text-2xl font-bold font-mono text-emerald-400 tabular-nums">
               ${trade.target1.toFixed(2)}
@@ -430,7 +430,7 @@ export function ActiveExecutionHeroCard({
 
           {/* Right edge: Inline Extended Targets (T2 / T3) */}
           <div className="flex items-center gap-2 text-xs text-slate-400 shrink-0 font-mono ml-auto" data-testid={`hero-runners-summary-${trade.symbol}`}>
-            <span>T2: ${trade.target2.toFixed(2)} (2.0R) | T3: ${t3Price.toFixed(2)} (3.0R)</span>
+            <span>Target 2: ${trade.target2.toFixed(2)} | Target 3: ${t3Price.toFixed(2)}</span>
             <span className="sr-only">T2: ${trade.target2.toFixed(2)} | T3: ${t3Price.toFixed(2)}</span>
           </div>
         </div>
@@ -537,7 +537,7 @@ export function ActiveExecutionHeroCard({
                   <span className="text-lg sm:text-xl font-bold font-mono text-rose-400 tabular-nums">${trade.stopLoss.toFixed(2)}</span>
                 </div>
                 <div className="flex flex-col p-1.5 rounded-lg bg-emerald-950/30 border border-emerald-800/40">
-                  <span className="text-[10px] font-bold uppercase text-emerald-400">Target (1.5R)</span>
+                  <span className="text-[10px] font-bold uppercase text-emerald-400">Target 1</span>
                   <span className="text-lg sm:text-xl font-bold font-mono text-emerald-400 tabular-nums">${trade.target1.toFixed(2)}</span>
                 </div>
               </div>
@@ -557,7 +557,7 @@ export function ActiveExecutionHeroCard({
               {/* Target 2 (2.0R Core) & Copy buttons */}
               <div className="rounded-xl border border-purple-500/40 bg-slate-950/80 p-3 shadow-inner">
                 <div className="flex items-center justify-between text-purple-400 font-mono text-[10px] font-bold uppercase tracking-wider">
-                  <span>Target 2 (2.0R Core)</span>
+                  <span>Target 2</span>
                   <span className="text-[9px] text-purple-300 font-bold">{trade.t2Shares} runner</span>
                 </div>
                 <div className="mt-1 flex items-baseline justify-between">
@@ -595,7 +595,7 @@ export function ActiveExecutionHeroCard({
                   1-Click Fidelity Ticket
                 </span>
                 <h4 className="font-mono text-xs font-bold uppercase text-white tracking-wider">
-                  Exact Order Ticket Preset (Buy Limit + OCO Bracket)
+                  Exact Order Ticket Preset (Buy Limit + Auto-Sell Plan (Profit &amp; Stop))
                 </h4>
               </div>
               <div className="flex items-center gap-2 sm:gap-3 flex-wrap">

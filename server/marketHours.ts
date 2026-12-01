@@ -226,3 +226,10 @@ export function isRegularMarketHours(now: Date | number = Date.now()): boolean {
   return et.totalSeconds >= 34200 && et.totalSeconds < 57600;
 }
 
+
+/**
+ * Strict US Regular Market Hours Gate (Mon-Fri, 8:30 AM - 3:00 PM CT / 9:30 AM - 4:00 PM ET, excluding US holidays).
+ */
+export function isUSMarketOpenCT(now: Date | number = Date.now()): boolean {
+  return isRegularMarketHours(now);
+}

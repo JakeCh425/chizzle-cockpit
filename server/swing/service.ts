@@ -4,6 +4,7 @@
 import { and, desc, eq, gte, lt } from "drizzle-orm";
 import { z } from "zod";
 import { db, storage } from "../storage";
+import { isUSMarketOpenCT } from "../marketHours";
 import { getEffectiveRegime } from "../regimeService";
 import { addPollSymbols, setVendorPerfHook } from "../priceService";
 import { mapLimit, recordSpan, timed } from "./perf";
@@ -133,7 +134,7 @@ export const settingsPatchSchema = z.object({
 
 let settingsCache: { v: SwingSettings; at: number } | null = null;
 export async function loadSettings(): Promise<SwingSettings> {
-  if (settingsCache && Date.now() - settingsCache.at < 15_000) return settingsCache.v;
+  if (settingsCache) return settingsCache.v;
   let data: Partial<SwingSettings> = {};
   try { const row = (await db.select().from(swingSettings).where(eq(swingSettings.id, 1)).limit(1))[0]; data = (row?.data as any) ?? {}; } catch { /* table missing → defaults */ }
   const v: SwingSettings = { ...DEFAULT_SWING_SETTINGS, ...data, rthOnly: true, timezone: "America/Chicago" };
@@ -384,25 +385,18 @@ export async function decisionFor(symbol: string, exchange: string, scope: Histo
   return d;
 }
 
-// ─── Decision log (§N) — one row per symbol × closed 1H bar; 30-day retention ─
+// ─── Decision log (RAM-only capped Map — avoids Postgres writes on background ticks) ─
+const ramDecisionLogs = new Map<string, any>();
 async function writeLog(res: EvalResult) {
-  const d = res.decision, L = res.log;
+  const d = res.decision;
   if (!d.lastCompletedBar1H) return;
-  const barTime = new Date(d.lastCompletedBar1H);
-  const exists = await db.select({ id: swingDecisionLog.id }).from(swingDecisionLog)
-    .where(and(eq(swingDecisionLog.symbol, d.symbol), eq(swingDecisionLog.timeframe, "1H"), eq(swingDecisionLog.barTime, barTime))).limit(1);
-  if (exists.length) return;
-  await db.insert(swingDecisionLog).values({
-    symbol: d.symbol, exchange: d.exchange, timeframe: "1H", barTime, dataSource: d.dataSource, session: d.session, timezone: d.timezone,
-    weeklyRegime: d.weeklyRegime, dailyRegime: d.dailyRegime, setupsEvaluated: L.setupsEvaluated as any,
-    passed: d.passedRules as any, failed: d.failedRules as any,
-    formation: L.fourHourResult, confirm4h: L.fourHourResult, confirm1h: L.oneHourResult,
-    originalTrigger: d.originalTrigger, distanceFromTriggerPct: L.distanceFromTriggerPct, structuralStop: d.structuralStop,
-    target1: d.target1, target2: d.target2, rrAtSignal: L.rrAtSignal, rrAtCurrent: L.rrAtCurrent, volumeCondition: d.volumeCondition,
-    extensionPct: d.extensionPercentAboveTrigger, extensionAtr: d.extensionAtr, dataMismatch: d.dataMismatchReason,
-    finalStatus: d.setupStatus, reason: L.reason, decision: { ...d, chart: { history: d.chart?.history ?? [] } } as any,
-  });
-  if (Math.random() < 0.05) await db.delete(swingDecisionLog).where(lt(swingDecisionLog.evaluatedAt, new Date(Date.now() - 30 * 86400_000)));
+  const key = `${d.symbol}:1H:${d.lastCompletedBar1H}`;
+  if (ramDecisionLogs.has(key)) return;
+  ramDecisionLogs.set(key, { symbol: d.symbol, status: d.setupStatus, at: Date.now() });
+  if (ramDecisionLogs.size > 250) {
+    const firstKey = ramDecisionLogs.keys().next().value;
+    if (firstKey) ramDecisionLogs.delete(firstKey);
+  }
 }
 
 async function historyFromLog(symbol: string, have: string[]): Promise<SetupHistoryEntry[]> {
@@ -789,7 +783,7 @@ export function startSwingScheduler() {
     void scan("DEFAULT_PLUS_CUSTOM", [], [], false).catch(() => {});
   }, 1500);
   timer = setInterval(async () => {
-    if (!isUnifiedSwingEnabled()) return;
+    if (!isUnifiedSwingEnabled() || !isUSMarketOpenCT()) return;
     const now = nowSec(), c = chicago(now);
     if (!(c.weekday >= 1 && c.weekday <= 5)) return;
     try {

@@ -4,6 +4,7 @@ import type { Server } from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { storage } from "./storage";
+import { isUSMarketOpenCT } from "./marketHours";
 import { toggleTickerAlertOptIn, isTickerAlertOptedIn } from "./alertOptInStore";
 import {
   startPricePoller,
@@ -3036,6 +3037,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // an empty response when providers throttle. A staggered re-warm keeps the
   // cache populated continuously, even when nobody is loading the page.
   setInterval(() => {
+    if (!isUSMarketOpenCT()) return;
     const pairs: Array<[string, Interval]> = [];
     for (const s of warmupSymbols) for (const iv of warmupIntervals) pairs.push([s, iv]);
     let i = 0;
@@ -3047,9 +3049,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     tick();
   }, 15 * 60 * 1000);
 
-  // SMH Hammer Monitor background scan every 90s: evaluates state and emits
+  // SMH Hammer Monitor background scan every 90s (US market hours only): evaluates state and emits
   // alerts to signal_history on phase transitions (forming → confirmed → breakout).
   const smhScan = async () => {
+    if (!isUSMarketOpenCT()) return;
     try {
       const { evaluateSmhHammerMonitor, maybeEmitHammerAlert } = await import("./smhHammerMonitor");
       // Run both modes back-to-back so alerts fire for either strategy.
@@ -3064,11 +3067,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   setTimeout(smhScan, 20000);
   setInterval(smhScan, 90 * 1000);
 
-  // Bull Bar Monitor background scan every 5 minutes. 1H bars only update once
-  // per hour and Twelve Data free has rate limits, so 5 min keeps headroom while
-  // still catching forming bars in plenty of time.
+  // Bull Bar Monitor background scan every 5 minutes (US market hours only).
   const bullBarSymbols = ["SMH", "QQQ", "SPY", "AAPL"];
   const bullBarScan = async () => {
+    if (!isUSMarketOpenCT()) return;
     try {
       const { evaluateBullBarMonitor, maybeEmitBullBarAlert } = await import("./bullBarMonitor");
       for (const symbol of bullBarSymbols) {

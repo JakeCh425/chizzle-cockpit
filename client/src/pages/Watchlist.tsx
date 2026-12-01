@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useState, lazy, Suspense } from "react";
+const JournalPage = lazy(() => import("@/pages/Journal"));
 import { useOptionalGlobalState } from "@/lib/globalState";
 import { useMarketDataStore } from "@/lib/useMarketDataStore";
 import { subscribeSymbol } from "@/lib/priceFeed";
@@ -137,12 +138,45 @@ export default function Watchlist() {
     }
   }
 
+  const [secondaryTab, setSecondaryTab] = useState<"watchlist" | "journal">("watchlist");
   return (
     <div className="p-3 md:p-4 space-y-4">
-      <div className="flex items-baseline gap-3 pb-1 border-b border-ink-line/60">
-        <h1 className="font-display text-[15px] tracking-[0.2em] uppercase text-soft-white">Watchlist</h1>
-        <span className="text-[10px] uppercase tracking-wider text-slate-gray">{tickers?.length ?? 0} tickers · {regimeCode.toUpperCase()} regime</span>
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-2 border-b border-ink-line/60">
+        <div className="flex items-baseline gap-3">
+          <h1 className="font-display text-[15px] tracking-[0.2em] uppercase text-soft-white">
+            {secondaryTab === "watchlist" ? "Watchlist" : "Trade Journal"}
+          </h1>
+          <span className="text-[10px] uppercase tracking-wider text-slate-gray">
+            {tickers?.length ?? 0} tickers · {regimeCode.toUpperCase()} regime
+          </span>
+        </div>
+        <div className="inline-flex rounded-lg border border-slate-700 bg-slate-900 p-0.5 text-xs font-mono">
+          <button
+            type="button"
+            onClick={() => setSecondaryTab("watchlist")}
+            className={`px-3 py-1 rounded-md font-bold cursor-pointer transition-colors ${
+              secondaryTab === "watchlist" ? "bg-emerald-500/20 text-emerald-300" : "text-slate-400 hover:text-white"
+            }`}
+          >
+            Watchlist
+          </button>
+          <button
+            type="button"
+            onClick={() => setSecondaryTab("journal")}
+            className={`px-3 py-1 rounded-md font-bold cursor-pointer transition-colors ${
+              secondaryTab === "journal" ? "bg-amber-500/20 text-amber-300" : "text-slate-400 hover:text-white"
+            }`}
+          >
+            Trade Journal
+          </button>
+        </div>
       </div>
+      {secondaryTab === "journal" ? (
+        <Suspense fallback={<div className="p-6 font-mono text-sm text-slate-400">Loading Trade Journal…</div>}>
+          <JournalPage />
+        </Suspense>
+      ) : (
+      <>
       <Panel
         title="Watchlist · Auto Setup Detection"
         hint={`${tickers?.length ?? 0} tickers · ${rows.filter(r => r.candidate).length} setups visible${hiddenCount > 0 ? ` · ${hiddenCount} hidden by regime gate` : ""} · ${regimeCode.toUpperCase()} regime`}
@@ -284,6 +318,8 @@ export default function Watchlist() {
           </button>
         </div>
       </Panel>
+      </>
+      )}
     </div>
   );
 }

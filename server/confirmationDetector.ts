@@ -310,9 +310,14 @@ let started = false;
 export function startConfirmationDetector() {
   if (started) return;
   started = true;
-  setTimeout(scanOnce, 45_000);          // first scan 45s after boot
-  setInterval(scanOnce, 30 * 60 * 1000); // then every 30 minutes
-  console.log("[confirmation-detector] engine started (30-min cadence)");
+  const guardedScan = async () => {
+    const { isUSMarketOpenCT } = await import("./marketHours");
+    if (!isUSMarketOpenCT()) return;
+    await scanOnce();
+  };
+  setTimeout(() => { void guardedScan(); }, 45_000);          // first scan 45s after boot (market hours only)
+  setInterval(() => { void guardedScan(); }, 30 * 60 * 1000); // then every 30 minutes (market hours only)
+  console.log("[confirmation-detector] engine started (30-min cadence, market hours only)");
 }
 
 export const _internal = { detectConfirmation, isHammer, isBullishEngulfing, SMA_ABOVE_PCT };

@@ -1124,7 +1124,7 @@ const ReadyExecutionCard = React.memo(function ReadyExecutionCard({
             <div className="flex flex-col gap-2 min-w-0">
               <div className="grid grid-cols-3 gap-2 w-full font-mono tabular-nums min-w-0">
                 <div className="min-w-0 bg-cyan-950/30 border border-cyan-500/40 rounded-lg p-2 flex flex-col gap-0.5">
-                  <div className="text-[10px] font-bold text-cyan-300 uppercase truncate">1.5R SCALE</div>
+                  <div className="text-[10px] font-bold text-cyan-300 uppercase truncate">Target 1</div>
                   <div className="text-sm font-mono font-bold text-white tabular-nums truncate">${t15.targetPrice}</div>
                   <div className="text-xs font-mono font-bold text-cyan-300 tabular-nums truncate" data-testid={`ready-card-roi-${d.symbol}`}>
                     +${t15.dollarProfit} (+{t15.movePct}%)
@@ -1135,7 +1135,7 @@ const ReadyExecutionCard = React.memo(function ReadyExecutionCard({
                 </div>
 
                 <div className="min-w-0 bg-emerald-950/30 border border-emerald-500/40 rounded-lg p-2 flex flex-col gap-0.5">
-                  <div className="text-[10px] font-bold text-emerald-300 uppercase truncate">2.0R CORE</div>
+                  <div className="text-[10px] font-bold text-emerald-300 uppercase truncate">Target 2</div>
                   <div className="text-sm font-mono font-bold text-white tabular-nums truncate">${t20.targetPrice}</div>
                   <div className="text-xs font-mono font-bold text-emerald-400 tabular-nums truncate">
                     +${t20.dollarProfit} (+{t20.movePct}%)
@@ -1146,7 +1146,7 @@ const ReadyExecutionCard = React.memo(function ReadyExecutionCard({
                 </div>
 
                 <div className="min-w-0 bg-violet-950/30 border border-violet-500/40 rounded-lg p-2 flex flex-col gap-0.5">
-                  <div className="text-[10px] font-bold text-violet-300 uppercase truncate">3.0R RUNNER</div>
+                  <div className="text-[10px] font-bold text-violet-300 uppercase truncate">Target 3</div>
                   <div className="text-sm font-mono font-bold text-white tabular-nums truncate">${t30.targetPrice}</div>
                   <div className="text-xs font-mono font-bold text-violet-300 tabular-nums truncate">
                     +${t30.dollarProfit} (+{t30.movePct}%)
@@ -1320,7 +1320,7 @@ const ReadyExecutionCard = React.memo(function ReadyExecutionCard({
 
           {sizingMode === "capital" && cardMath.exceedsRiskCap && (
             <div className="text-[11px] font-bold text-amber-300">
-              ⚠️ Exceeds {activeRiskLabel} Risk Cap (${cardMath.maxRiskBudget.toFixed(2)} Max)
+              ⚠️ Exceeds {activeRiskLabel} Max Loss (${cardMath.maxRiskBudget.toFixed(2)} Max)
             </div>
           )}
 
@@ -1363,7 +1363,7 @@ const ReadyExecutionCard = React.memo(function ReadyExecutionCard({
             className="flex-1 h-8 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-emerald-400/70 text-emerald-300 font-mono font-bold text-xs uppercase tracking-wider transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:border-slate-700 disabled:text-slate-500"
             data-testid={`button-copy-oco-card-${d.symbol}`}
           >
-            {copiedTicket ? "✓ Copied OCO" : "⚡ Copy Fidelity OCO"}
+            {copiedTicket ? "✓ Copied Auto-Sell Plan" : "⚡ Copy Auto-Sell Plan"}
           </button>
 
           <button
@@ -1453,11 +1453,11 @@ const ReadyExecutionCard = React.memo(function ReadyExecutionCard({
                 <div className="text-rose-400 text-lg font-bold">${stopLossPrice.toFixed(2)}</div>
               </div>
               <div>
-                <div className="text-[11px] text-slate-400 uppercase font-bold">1.5R Target</div>
+                <div className="text-[11px] text-slate-400 uppercase font-bold">Target 1</div>
                 <div className="text-emerald-400 text-lg font-bold">${cardMath.t1.toFixed(2)}</div>
               </div>
               <div>
-                <div className="text-[11px] text-slate-400 uppercase font-bold">2.0R Runner</div>
+                <div className="text-[11px] text-slate-400 uppercase font-bold">Target 2</div>
                 <div className="text-emerald-400 text-lg font-bold">${cardMath.t2.toFixed(2)}</div>
               </div>
             </div>
@@ -1502,7 +1502,7 @@ const ReadyExecutionCard = React.memo(function ReadyExecutionCard({
             <div className="rounded-xl bg-[#0B1220] border border-emerald-500/40 p-4 flex flex-col gap-3">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-mono font-black uppercase tracking-wider text-emerald-400">
-                  Step 2 — Protection &amp; Scale-Out (Conditional OCO Ticket)
+                  Step 2 — Auto-Sell Plan (Profit &amp; Stop)
                 </span>
                 <span className="text-xs font-mono text-slate-400">After Entry Fills</span>
               </div>
@@ -3656,7 +3656,7 @@ function ActionCenterInner() {
                             </span>
                           </div>
                           <div className="flex flex-col text-right">
-                            <span className="font-sans font-medium text-slate-400 text-xs uppercase tracking-wide">Target 1 (1.5R):</span>
+                            <span className="font-sans font-medium text-slate-400 text-xs uppercase tracking-wide">Target 1:</span>
                             <span className="font-bold font-mono text-[#00F5A0] text-base sm:text-lg tabular-nums">
                               {formatCurrency(drill.target1)}
                             </span>
@@ -3673,7 +3673,7 @@ function ActionCenterInner() {
                           </div>
                           <div className="text-slate-300 tabular-nums">
                             <span className="text-[#FFB800] font-bold">1% Sim Risk</span> • $10,000 Simulated Account • Max Risk: ${drill.totalRisk.toFixed(2)}
-                            <span className="sr-only">1% Equity Risk</span>
+                            <span className="sr-only">1% Max Loss</span>
                           </div>
                         </div>
 
@@ -4334,11 +4334,6 @@ function ActionCenterInner() {
                 onAdjust={() => {}}
                 collapsed={isCollapsedAll}
                 bulkExpanded={bulkExpanded}
-              />
-              <MechanicalSMAPanel
-                onArmTrade={(item) => {
-                  setDlg({ symbol: item.ticker, mode: "view" });
-                }}
               />
               <PlanRefreshBar settings={settings.data} />
               <StepByStepActionChecklist

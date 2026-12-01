@@ -1548,7 +1548,11 @@ export function startBackendNotificationWorker(intervalMs = 60_000): {
   }
 
   workerIntervalHandle = setInterval(() => {
-    void runBackendWatchlistAlertScan().catch((err) => {
+    void (async () => {
+      const { isUSMarketOpenCT } = await import("./marketHours");
+      if (!isUSMarketOpenCT()) return;
+      await runBackendWatchlistAlertScan();
+    })().catch((err) => {
       console.warn("[backend-notification-worker] scan error:", err?.message || err);
     });
   }, intervalMs);

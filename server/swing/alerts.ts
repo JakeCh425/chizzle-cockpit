@@ -3,6 +3,7 @@
 import crypto from "node:crypto";
 import { and, desc, eq, gte } from "drizzle-orm";
 import { db, pool, storage } from "../storage";
+import { isUSMarketOpenCT } from "../marketHours";
 import { swingAlertEvents, swingAlertPrefs, swingPriceAlerts } from "@shared/schema";
 import {
   ALERT_SAFETY, ALERT_TYPE_LABEL, CHANNELS, DEFAULT_ALERT_PREFS, buildAlertMessages, channelAllowed, evalCondition, gateAlert, resolveExpiry,
@@ -151,7 +152,7 @@ const esc = (s: string) => s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt
 
 let running = false;
 export async function tickAlerts(now = new Date()): Promise<{ checked: number; fired: number }> {
-  if (running || !alertsEnabled() || !isUnifiedSwingEnabled()) return { checked: 0, fired: 0 };
+  if (running || !alertsEnabled() || !isUnifiedSwingEnabled() || !isUSMarketOpenCT(now)) return { checked: 0, fired: 0 };
   running = true;
   try {
     await ensureTables();

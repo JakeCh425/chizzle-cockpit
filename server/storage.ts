@@ -792,15 +792,18 @@ export async function initStorage() {
 
 // ─── storage interface ────────────────────────────────────────────────────────
 export const storage = {
-  // settings
+  // settings (cached in RAM after first read; invalidated only on explicit user updateSettings)
   async getSettings(): Promise<Settings> {
+    if ((this as any)._cachedSettings) return (this as any)._cachedSettings;
     const rows = await db.select().from(settings).limit(1);
     if (rows.length === 0) throw new Error("settings not seeded");
+    (this as any)._cachedSettings = rows[0];
     return rows[0];
   },
   async updateSettings(patch: Partial<InsertSettings>): Promise<Settings> {
     const row = await this.getSettings();
     await db.update(settings).set(patch as any).where(eq(settings.id, row.id));
+    (this as any)._cachedSettings = null;
     return this.getSettings();
   },
 
@@ -1093,30 +1096,28 @@ export const storage = {
     return (await db.insert(chizzleScores).values(s as any).returning())[0];
   },
 
-  // price ticks
+  // price ticks (RAM-only Map capped at 250 ticks/symbol — zero Neon Postgres writes)
   async appendPriceTick(t: InsertPriceTick): Promise<PriceTick> {
-    const inserted = (await db.insert(priceTicks).values(t as any).returning())[0];
-    // Trim to last 1000 ticks per symbol
-    try {
-      await pool.query(
-        `DELETE FROM price_ticks WHERE symbol = $1 AND id NOT IN (
-          SELECT id FROM price_ticks WHERE symbol = $1 ORDER BY ts DESC LIMIT 1000
-        )`,
-        [t.symbol]
-      );
-    } catch (e) { /* ignore */ }
-    return inserted;
+    const map: Map<string, PriceTick[]> = ((this as any)._ramPriceTicks ??= new Map());
+    const sym = String(t.symbol || "").toUpperCase();
+    const list = map.get(sym) ?? [];
+    const entry: PriceTick = { id: list.length + 1, symbol: sym, price: t.price, ts: t.ts } as PriceTick;
+    const next = [...list, entry].slice(-250);
+    map.set(sym, next);
+    return entry;
   },
   async listPriceTicks(symbol: string, limit = 200): Promise<PriceTick[]> {
-    const res = await pool.query(
-      `SELECT id, symbol, price, ts FROM price_ticks WHERE symbol = $1 ORDER BY ts DESC LIMIT $2`,
-      [symbol, limit]
-    );
-    return res.rows as PriceTick[];
+    const map: Map<string, PriceTick[]> | undefined = (this as any)._ramPriceTicks;
+    if (!map) return [];
+    const list = map.get(String(symbol || "").toUpperCase()) ?? [];
+    return list.slice(-limit).reverse();
   },
   async countPriceTicks(): Promise<number> {
-    const res = await pool.query(`SELECT COUNT(*) as n FROM price_ticks`);
-    return Number(res.rows[0].n);
+    const map: Map<string, PriceTick[]> | undefined = (this as any)._ramPriceTicks;
+    if (!map) return 0;
+    let total = 0;
+    for (const arr of map.values()) total += arr.length;
+    return total;
   },
 
   // regime state (singleton)

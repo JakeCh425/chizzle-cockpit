@@ -318,7 +318,7 @@ export const PendingRow = React.memo(function PendingRow({
         </div>
 
         <div className="text-[11px] font-mono text-slate-300 tabular-nums">
-          {Math.round(proximityBarPct)}% to Entry • {proximity < 100 ? `${proximity.toFixed(1)}% away` : "Scanning"}
+          Distance to Buy: {proximity < 100 ? `${proximity.toFixed(1)}% away` : "Scanning"}
         </div>
 
         {/* Proximity Capsule (Visual Radar) */}
@@ -400,7 +400,7 @@ export const PendingRow = React.memo(function PendingRow({
                 sizingMode === "risk_cap" ? "bg-emerald-500/20 text-emerald-300" : "text-slate-400 hover:text-white"
               }`}
             >
-              🛡️ {activeRiskLabel} Risk Cap
+              🛡️ {activeRiskLabel} Max Loss
             </button>
             <button
               type="button"
@@ -456,7 +456,7 @@ export const PendingRow = React.memo(function PendingRow({
               className={`text-[11px] font-mono border px-2 py-0.5 rounded ${riskBadgeColor}`}
               data-testid={`badge-risk-clamped-${d.symbol}`}
             >
-              🛡️ {activeRiskLabel} Risk Cap (${math.maxRiskBudget.toFixed(2)} Max)
+              🛡️ {activeRiskLabel} Max Loss (${math.maxRiskBudget.toFixed(2)} Max)
             </span>
             {sizingMode === "risk_cap" && math.isRiskClamped && (
               <span className="text-[11px] font-mono text-amber-300">
@@ -465,7 +465,7 @@ export const PendingRow = React.memo(function PendingRow({
             )}
             {sizingMode === "capital" && math.exceedsRiskCap && (
               <span className="text-[11px] font-mono font-bold text-amber-300">
-                ⚠️ Exceeds {activeRiskLabel} Risk Cap
+                ⚠️ Exceeds {activeRiskLabel} Max Loss
               </span>
             )}
             <span>
@@ -494,7 +494,7 @@ export const PendingRow = React.memo(function PendingRow({
           </div>
 
           <div className="flex flex-col bg-cyan-950/25 border border-cyan-500/40 rounded-lg p-3 gap-0.5">
-            <span className={`${cardTypo.labelClass} text-cyan-300 font-bold uppercase tracking-wider`}>🎯 1.5R SCALE (50%)</span>
+            <span className={`${cardTypo.labelClass} text-cyan-300 font-bold uppercase tracking-wider`}>🎯 Target 1 (50%)</span>
             <span className={`${cardTypo.priceClass} font-bold font-mono tabular-nums text-white`}>${math.target1_5R.toFixed(2)}</span>
             <span className="text-xs text-cyan-300 font-mono font-bold tabular-nums">
               +${math.profit1_5.toFixed(2)} (+{math.targetPct1_5.toFixed(2)}%)
@@ -505,7 +505,7 @@ export const PendingRow = React.memo(function PendingRow({
           </div>
 
           <div className="flex flex-col bg-emerald-950/25 border border-emerald-500/40 rounded-lg p-3 gap-0.5">
-            <span className={`${cardTypo.labelClass} text-emerald-300 font-bold uppercase tracking-wider`}>💰 2.0R CORE TARGET</span>
+            <span className={`${cardTypo.labelClass} text-emerald-300 font-bold uppercase tracking-wider`}>💰 Target 2</span>
             <span className={`${cardTypo.priceClass} font-bold font-mono tabular-nums text-white`}>${math.target2_0R.toFixed(2)}</span>
             <span className="text-xs text-emerald-400 font-mono font-bold tabular-nums">
               +${math.profit2_0.toFixed(2)} (+{math.targetPct2_0.toFixed(2)}%)
@@ -516,7 +516,7 @@ export const PendingRow = React.memo(function PendingRow({
           </div>
 
           <div className="flex flex-col bg-violet-950/25 border border-violet-500/40 rounded-lg p-3 gap-0.5">
-            <span className={`${cardTypo.labelClass} text-violet-300 font-bold uppercase tracking-wider`}>🚀 3.0R RUNNER</span>
+            <span className={`${cardTypo.labelClass} text-violet-300 font-bold uppercase tracking-wider`}>🚀 Target 3</span>
             <span className={`${cardTypo.priceClass} font-bold font-mono tabular-nums text-white`}>${math.target3_0R.toFixed(2)}</span>
             <span className="text-xs text-violet-300 font-mono font-bold tabular-nums">
               +${math.profit3_0.toFixed(2)} (+{math.targetPct3_0.toFixed(2)}%)
@@ -563,14 +563,13 @@ export const PendingRow = React.memo(function PendingRow({
               <div className="text-slate-300">{aiTip}</div>
               <div className="pt-1 border-t border-slate-800 text-[11px] text-slate-400">
                 {isHardBlock ? (
-                  <span>[ 🔒 Blocked by 4H 50-SMA Ceiling • Stand Down ]</span>
+                  <span>[ 🔒 Trend Below Support • Stand Down ]</span>
                 ) : isExtended ? (
                   <span>
                     [ ⏳ Too High — Wait for Pullback to ${targetSma.toFixed(2)} ]
-                    <span className="sr-only">[ ⏳ Too High (+{ext.extensionPercent.toFixed(1)}% above 20-SMA) • Wait for Pullback ]</span>
                   </span>
                 ) : (
-                  <span>[ 🎯 Testing 20-SMA Support (${targetSma.toFixed(2)}) • Waiting for 1H Green Candle ]</span>
+                  <span>[ 🎯 Near Buy Zone (${targetSma.toFixed(2)}) • Waiting for Confirmation ]</span>
                 )}
               </div>
             </div>

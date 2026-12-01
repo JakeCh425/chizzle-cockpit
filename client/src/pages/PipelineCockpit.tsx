@@ -84,29 +84,8 @@ export default function PipelineCockpit() {
           </CollapsibleSection>
         )}
       </UnifiedSwingMount>
+      {/* 4. Consolidated Primary Workspace: ActionCenter + MyTrades + DoTodayCard */}
       <DoTodayCard />
-
-      {/* PR 3e — Unified Swing Engine (§Q). Renders nothing unless ENABLE_UNIFIED_SWING_ENGINE is on. */}
-      <UnifiedSwingMount>
-        {() => (
-          <>
-            <CollapsibleSection id="unified-swing" title="Unified Swing Engine" hint={DEFAULT_UNIVERSE_HINT}>
-              <ErrorBoundary label="Unified Swing Engine">
-                <Suspense fallback={<div className="p-6 font-mono text-sm text-slate-400">Loading Unified Swing Engine…</div>}>
-                  <SwingWorkspace />
-                </Suspense>
-              </ErrorBoundary>
-            </CollapsibleSection>
-          </>
-        )}
-      </UnifiedSwingMount>
-
-      {/* 5. Active Setups — pinned at top per user spec */}
-      <ActiveSetupsPanel />
-
-      {/* 4. Proximity Watch — hidden until at least one ticker is READY, per user
-           preference. Keeps the top-of-page clean when nothing is actionable. */}
-      <ProximityWatchPanel hideWhenNoReady />
 
       {/* 5. Pipeline — archived to /#/archive/pipeline when the Unified Swing Engine is on. */}
       <div className="flex items-center justify-between">
