@@ -204,7 +204,7 @@ export function ActiveExecutionHeroCard({
 
   return (
     <div
-      className={`relative w-full terminal-card-surface border hover:border-slate-500 rounded-xl p-4 shadow-lg mb-3 transition-colors backdrop-blur-md animate-in fade-in ${className}`}
+      className={`relative w-full terminal-card-surface border hover:border-slate-500 rounded-xl p-4 shadow-lg mb-3 transition-colors ${className}`}
       data-testid={`active-execution-hero-card-${trade.symbol}`}
     >
       {/* ── 3-ROW HIGH-CONTRAST INSTITUTIONAL CARD TILE ── */}

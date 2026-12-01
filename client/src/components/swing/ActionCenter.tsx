@@ -116,7 +116,7 @@ export const CYBER_THEMES: CyberThemeConfig[] = [
     previewGradient: "from-[#060913] via-cyan-400 to-fuchsia-500",
     previewBorder: "border-cyan-400",
     previewGlow: "shadow-[0_0_15px_rgba(34,211,238,0.5)] border-cyan-400/80 ring-1 ring-cyan-400/50",
-    containerBg: "bg-ink-black/60 backdrop-blur-md",
+    containerBg: "bg-ink-black/60",
     containerBorder: "border-cyan-500/30 shadow-[0_0_15px_rgba(34,211,238,0.1)]",
     accentText: "text-cyan-400",
   },
@@ -128,7 +128,7 @@ export const CYBER_THEMES: CyberThemeConfig[] = [
     previewGradient: "from-[#030E1E] via-teal-400 to-sky-500",
     previewBorder: "border-teal-400",
     previewGlow: "shadow-[0_0_15px_rgba(45,212,191,0.5)] border-teal-400/80 ring-1 ring-teal-400/50",
-    containerBg: "bg-[#030E1E]/80 backdrop-blur-md",
+    containerBg: "bg-[#030E1E]/80",
     containerBorder: "border-teal-500/40 shadow-[0_0_25px_rgba(45,212,191,0.12)]",
     accentText: "text-teal-400",
   },
@@ -140,7 +140,7 @@ export const CYBER_THEMES: CyberThemeConfig[] = [
     previewGradient: "from-black via-zinc-600 to-slate-200",
     previewBorder: "border-zinc-400",
     previewGlow: "shadow-[0_0_15px_rgba(255,255,255,0.3)] border-zinc-300 ring-1 ring-white/30",
-    containerBg: "bg-black/80 backdrop-blur-md",
+    containerBg: "bg-black/80",
     containerBorder: "border-zinc-800 shadow-[0_0_25px_rgba(255,255,255,0.04)]",
     accentText: "text-zinc-200",
   },
@@ -152,7 +152,7 @@ export const CYBER_THEMES: CyberThemeConfig[] = [
     previewGradient: "from-black via-amber-500 to-cyan-400",
     previewBorder: "border-amber-400",
     previewGlow: "shadow-[0_0_15px_rgba(245,158,11,0.5)] border-amber-400/80 ring-1 ring-amber-400/50",
-    containerBg: "bg-black backdrop-blur-md",
+    containerBg: "bg-black",
     containerBorder: "border-amber-500/40 shadow-[0_0_25px_rgba(245,158,11,0.15)]",
     accentText: "text-amber-400",
   },
@@ -164,7 +164,7 @@ export const CYBER_THEMES: CyberThemeConfig[] = [
     previewGradient: "from-[#002b36] via-[#268bd2] to-[#2aa198]",
     previewBorder: "border-[#2aa198]",
     previewGlow: "shadow-[0_0_15px_rgba(42,161,152,0.4)] border-[#2aa198]/80 ring-1 ring-[#2aa198]/50",
-    containerBg: "bg-[#002b36]/90 backdrop-blur-md",
+    containerBg: "bg-[#002b36]/90",
     containerBorder: "border-[#2aa198]/40 shadow-[0_0_25px_rgba(42,161,152,0.12)]",
     accentText: "text-[#2aa198]",
   },
@@ -176,7 +176,7 @@ export const CYBER_THEMES: CyberThemeConfig[] = [
     previewGradient: "from-[#2E3440] via-[#88C0D0] to-[#81A1C1]",
     previewBorder: "border-[#88C0D0]",
     previewGlow: "shadow-[0_0_15px_rgba(136,192,208,0.4)] border-[#88C0D0]/80 ring-1 ring-[#88C0D0]/50",
-    containerBg: "bg-[#2E3440]/90 backdrop-blur-md",
+    containerBg: "bg-[#2E3440]/90",
     containerBorder: "border-[#88C0D0]/30 shadow-[0_0_20px_rgba(136,192,208,0.1)]",
     accentText: "text-[#88C0D0]",
   },
@@ -188,7 +188,7 @@ export const CYBER_THEMES: CyberThemeConfig[] = [
     previewGradient: "from-[#282a36] via-[#ff79c6] to-[#bd93f9]",
     previewBorder: "border-[#ff79c6]",
     previewGlow: "shadow-[0_0_15px_rgba(255,121,198,0.5)] border-[#ff79c6]/80 ring-1 ring-[#ff79c6]/50",
-    containerBg: "bg-[#282a36]/90 backdrop-blur-md",
+    containerBg: "bg-[#282a36]/90",
     containerBorder: "border-[#ff79c6]/30 shadow-[0_0_25px_rgba(255,121,198,0.12)]",
     accentText: "text-[#ff79c6]",
   },
@@ -200,7 +200,7 @@ export const CYBER_THEMES: CyberThemeConfig[] = [
     previewGradient: "from-white via-blue-600 to-rose-600",
     previewBorder: "border-blue-600",
     previewGlow: "shadow-[0_0_15px_rgba(37,99,235,0.3)] border-blue-600/80 ring-1 ring-blue-600/50",
-    containerBg: "bg-white/95 backdrop-blur-md",
+    containerBg: "bg-white/95",
     containerBorder: "border-blue-500/40 shadow-[0_0_20px_rgba(0,0,0,0.08)]",
     accentText: "text-blue-600",
   },
@@ -212,7 +212,7 @@ export const CYBER_THEMES: CyberThemeConfig[] = [
     previewGradient: "from-slate-950 via-slate-700 to-slate-400",
     previewBorder: "border-slate-400",
     previewGlow: "shadow-[0_0_15px_rgba(148,163,184,0.3)] border-slate-300 ring-1 ring-white/20",
-    containerBg: "bg-slate-950/90 backdrop-blur-md",
+    containerBg: "bg-slate-950/90",
     containerBorder: "border-slate-700 shadow-[0_0_20px_rgba(0,0,0,0.4)]",
     accentText: "text-slate-200",
   },
@@ -227,7 +227,7 @@ export function CyberThemeSwitcher({
 }) {
   return (
     <div
-      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-ink-line/50 bg-ink-black/60 px-3.5 py-2.5 backdrop-blur-md shadow-lg"
+      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-ink-line/50 bg-ink-black/60 px-3.5 py-2.5 shadow-lg"
       data-testid="theme-switcher-deck"
     >
       <div className="flex items-center gap-2">
@@ -337,7 +337,7 @@ export function GlobalTrafficLightBanner({
   const light = getTrafficLightStatus(regimeCode, readyCount, extendedCount);
   return (
     <div
-      className={`sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 rounded-xl border ${light.borderColor} bg-ink-black/60 px-4 py-3 backdrop-blur-md shadow-lg transition-colors`}
+      className={`sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 rounded-xl border ${light.borderColor} bg-ink-black/60 px-4 py-3 shadow-lg transition-colors`}
       data-testid="traffic-light-banner"
     >
       <div className="flex items-center gap-3">
@@ -2513,11 +2513,11 @@ function ActionCenterInner() {
     (sym: string) => {
       setSelectedTicker(sym);
       global?.setActiveTicker?.(sym);
-      marketStore.setActiveTicker?.(sym);
+      globalStore.setActiveTicker(sym);
       global?.setTimeframe?.("1H");
       setLocation("/engine");
     },
-    [global, marketStore, setLocation]
+    [global, setLocation]
   );
   const [newTickerInput, setNewTickerInput] = useState("");
   const [chartTf, setChartTf] = useState<Tf>("4H");
@@ -3210,7 +3210,7 @@ function ActionCenterInner() {
                 <MoreHorizontal className="h-4 w-4" aria-hidden /> More
               </button>
               {moreOpen && (
-                <div className="absolute right-0 top-full z-40 mt-2 w-72 rounded-lg border border-slate-700 bg-slate-900/95 backdrop-blur-md p-3 shadow-2xl" role="menu" data-testid="menu-ac-more">
+                <div className="absolute right-0 top-full z-40 mt-2 w-72 rounded-lg border border-slate-700 bg-slate-900/95 p-3 shadow-2xl" role="menu" data-testid="menu-ac-more">
                   <div className="flex flex-wrap gap-2">
                     <button className="flex flex-1 items-center justify-center gap-2 rounded-md bg-slate-800 px-2 py-1.5 text-xs font-bold uppercase tracking-wider text-white transition-colors hover:bg-slate-700" role="menuitem" onClick={() => { all(true); setMoreOpen(false); }} data-testid="button-expand-all"><ChevronsUpDown className="h-3.5 w-3.5" aria-hidden /> Expand</button>
                     <button className="flex flex-1 items-center justify-center gap-2 rounded-md bg-slate-800 px-2 py-1.5 text-xs font-bold uppercase tracking-wider text-white transition-colors hover:bg-slate-700" role="menuitem" onClick={() => { all(false); setMoreOpen(false); }} data-testid="button-collapse-all"><ChevronsDownUp className="h-3.5 w-3.5" aria-hidden /> Collapse</button>
@@ -3295,12 +3295,12 @@ function ActionCenterInner() {
           {/* ZONE 1: PROP EXECUTION DESK / MARKET-CLOSED WATCHLIST              */}
           {/* ═════════════════════════════════════════════════════════════════ */}
           <div
-            className="flex flex-col gap-3 rounded-xl border border-slate-700/80 bg-[#151E2E] p-3 shadow-lg backdrop-blur-md animate-in fade-in duration-300 w-full col-span-full mb-3"
+            className="flex flex-col gap-3 rounded-xl border border-slate-700/80 bg-[#151E2E] p-3 shadow-lg animate-in fade-in duration-300 w-full col-span-full mb-3"
             data-testid="active-execution-zone"
           >
             {/* Compatibility hooks for test suites */}
             <div className="hidden border-2 border-emerald-500/80 bg-emerald-950/30 p-3 sm:p-4" />
-            <div className="hidden border border-slate-800 bg-[#080d16] p-4 shadow-lg backdrop-blur-md animate-in fade-in duration-300 w-full col-span-full mb-3" />
+            <div className="hidden border border-slate-800 bg-[#080d16] p-4 shadow-lg animate-in fade-in duration-300 w-full col-span-full mb-3" />
             <div className="hidden bg-emerald-500 text-black px-2 py-0.5 rounded-full font-bold text-xs font-mono" />
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
               <div className="flex items-center gap-2">
@@ -4185,7 +4185,7 @@ function ActionCenterInner() {
 
               {uiPreferencesOpen && (
                 <div
-                  className="flex flex-col gap-3 p-3 rounded-xl border border-slate-800 bg-[#101827] backdrop-blur-md transition-all animate-in fade-in duration-200"
+                  className="flex flex-col gap-3 p-3 rounded-xl border border-slate-800 bg-[#101827] transition-all animate-in fade-in duration-200"
                   data-testid="ui-preferences-panel"
                 >
                   <CyberThemeSwitcher currentTheme={cyberTheme} onThemeChange={setCyberTheme} />

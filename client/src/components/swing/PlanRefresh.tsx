@@ -28,7 +28,7 @@ export function SyncLine({ compact, showSymbols, testId = "text-sync-line" }: { 
   return (
     <div className="inline-flex flex-wrap items-center gap-2" data-testid={testId}>
       {/* Telemetry Badge: Last Sync */}
-      <div className="flex items-center gap-2 rounded-full border border-white/10 bg-black/30 px-3 py-1 text-xs font-mono text-slate-400 backdrop-blur-md shadow-inner" data-testid="text-sync-last">
+      <div className="flex items-center gap-2 rounded-full border border-white/10 bg-black/30 px-3 py-1 text-xs font-mono text-slate-400 shadow-inner" data-testid="text-sync-last">
         <span className="flex h-2 w-2 relative">
           <span className={`animate-ping absolute inline-flex h-full w-full rounded-full ${s?.running ? "bg-cyan-400" : "bg-emerald-400"} opacity-75`}></span>
           <span className={`relative inline-flex rounded-full h-2 w-2 ${s?.running ? "bg-cyan-500" : "bg-emerald-500"}`}></span>
@@ -39,7 +39,7 @@ export function SyncLine({ compact, showSymbols, testId = "text-sync-line" }: { 
       </div>
 
       {/* Telemetry Badge: Next Sync */}
-      <div className="flex items-center gap-2 rounded-full border border-white/10 bg-black/30 px-3 py-1 text-xs font-mono text-slate-400 backdrop-blur-md shadow-inner" data-testid="text-sync-next">
+      <div className="flex items-center gap-2 rounded-full border border-white/10 bg-black/30 px-3 py-1 text-xs font-mono text-slate-400 shadow-inner" data-testid="text-sync-next">
         <Clock className="h-3.5 w-3.5 text-cyan-400 shrink-0" aria-hidden />
         <span className="font-mono uppercase tracking-widest text-[10px] text-slate-400 font-semibold">Next sync</span>
         <b className="font-mono font-bold text-cyan-300 tabular-nums">{s?.nextAt ? fmtCT(s.nextAt) : s ? "manual only" : "…"}</b>
@@ -151,7 +151,7 @@ export function PlanRefreshBar({ settings }: { settings: SwingSettings | undefin
   };
   return (
     <div
-      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-cyan-500/30 backdrop-blur-md bg-ink-black/40 p-3 sm:p-4 shadow-[0_0_15px_rgba(34,211,238,0.1)] transition-all"
+      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-cyan-500/30 bg-ink-black/40 p-3 sm:p-4 shadow-[0_0_15px_rgba(34,211,238,0.1)] transition-all"
       data-testid="bar-plan-refresh"
     >
       <div className="flex flex-wrap items-center gap-3">
@@ -176,7 +176,7 @@ export function PlanRefreshBar({ settings }: { settings: SwingSettings | undefin
 
         {/* Telemetry Badge: Hourly sync */}
         <div
-          className="flex items-center gap-2 rounded-full border border-white/10 bg-black/30 px-3 py-1 text-xs font-mono text-slate-400 backdrop-blur-md shadow-inner"
+          className="flex items-center gap-2 rounded-full border border-white/10 bg-black/30 px-3 py-1 text-xs font-mono text-slate-400 shadow-inner"
           data-testid="text-last-analysis"
           title={s?.schedule ?? ""}
         >

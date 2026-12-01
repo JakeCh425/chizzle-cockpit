@@ -42,3 +42,15 @@ createRoot(document.getElementById("root")!).render(
     <App />
   </GlobalErrorBoundary>
 );
+
+// Empty-DOM Watchdog: if Chrome drops the renderer tree while idle, auto-reload instead of showing a blank screen
+if (typeof window !== "undefined") {
+  setInterval(() => {
+    if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+    const rootEl = document.getElementById("root");
+    if (rootEl && rootEl.childElementCount === 0) {
+      console.warn("[Watchdog] Empty #root detected while visible — reloading Live Desk.");
+      window.location.reload();
+    }
+  }, 15_000);
+}

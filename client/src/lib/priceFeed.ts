@@ -171,6 +171,83 @@ let wsRetryCount = 0;
 let wsMissedHeartbeats = 0;
 let started = false;
 
+// ─── Single-Tab Stream Leader via BroadcastChannel('chizzle_feed') ──────────
+const FEED_TAB_ID = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+const LEADER_LEASE_MS = 5000;
+let isFeedLeader = true;
+let activeLeaderId: string | null = FEED_TAB_ID;
+let lastLeaderSeenAt = Date.now();
+let feedBroadcastChannel: BroadcastChannel | null = null;
+let leaderHeartbeatTimer: ReturnType<typeof setInterval> | null = null;
+
+function initFeedBroadcastChannel(): void {
+  if (feedBroadcastChannel || typeof BroadcastChannel === "undefined") return;
+  try {
+    feedBroadcastChannel = new BroadcastChannel("chizzle_feed");
+    feedBroadcastChannel.onmessage = (ev: MessageEvent) => {
+      try {
+        const msg = ev.data;
+        if (!msg || typeof msg !== "object" || msg.senderId === FEED_TAB_ID) return;
+        if (msg.type === "LEADER_HEARTBEAT") {
+          // Tie-break: if both claim leader, lower senderId wins deterministically
+          if (!activeLeaderId || msg.senderId <= activeLeaderId || Date.now() - lastLeaderSeenAt > LEADER_LEASE_MS) {
+            activeLeaderId = msg.senderId;
+            lastLeaderSeenAt = Date.now();
+            if (isFeedLeader && msg.senderId !== FEED_TAB_ID) {
+              isFeedLeader = false;
+              if (ws) { try { ws.close(); } catch {} ws = null; }
+              stopFallbackPolling();
+            }
+          }
+        } else if (msg.type === "LEADER_RESIGN") {
+          if (activeLeaderId === msg.senderId) {
+            activeLeaderId = FEED_TAB_ID;
+            isFeedLeader = true;
+            lastLeaderSeenAt = Date.now();
+            if (isMarketOpen()) connectWS();
+          }
+        } else if (msg.type === "FEED_SNAPSHOT" && msg.quotes) {
+          lastLeaderSeenAt = Date.now();
+          setSnapshot(msg.quotes as Record<string, LiveQuote>, true);
+          setConn("LIVE");
+        } else if (msg.type === "FEED_TICK" && msg.quote) {
+          lastLeaderSeenAt = Date.now();
+          applyQuote(msg.quote as LiveQuote, true);
+          setConn("LIVE");
+        }
+      } catch {}
+    };
+    feedBroadcastChannel.postMessage({ type: "LEADER_HEARTBEAT", senderId: FEED_TAB_ID });
+    if (!leaderHeartbeatTimer) {
+      leaderHeartbeatTimer = setInterval(() => {
+        const now = Date.now();
+        if (isFeedLeader) {
+          lastLeaderSeenAt = now;
+          try { feedBroadcastChannel?.postMessage({ type: "LEADER_HEARTBEAT", senderId: FEED_TAB_ID }); } catch {}
+        } else if (now - lastLeaderSeenAt > LEADER_LEASE_MS) {
+          // Previous leader tab closed or froze — promote this tab
+          activeLeaderId = FEED_TAB_ID;
+          isFeedLeader = true;
+          lastLeaderSeenAt = now;
+          try { feedBroadcastChannel?.postMessage({ type: "LEADER_HEARTBEAT", senderId: FEED_TAB_ID }); } catch {}
+          if (isMarketOpen() && (!ws || ws.readyState !== WebSocket.OPEN)) {
+            connectWS();
+          }
+        }
+      }, 2000);
+    }
+    if (typeof window !== "undefined") {
+      window.addEventListener("beforeunload", () => {
+        if (isFeedLeader) {
+          try { feedBroadcastChannel?.postMessage({ type: "LEADER_RESIGN", senderId: FEED_TAB_ID }); } catch {}
+        }
+      });
+    }
+  } catch {
+    isFeedLeader = true;
+  }
+}
+
 export function getWsRetryCount(): number {
   return wsRetryCount;
 }
@@ -214,7 +291,7 @@ export function isBadTick(symbol: string, newPrice: number, referencePrice?: num
   return false;
 }
 
-function setSnapshot(next: Record<string, LiveQuote>) {
+function setSnapshot(next: Record<string, LiveQuote>, fromBroadcast = false) {
   marketDataStore.setSnapshot(next);
   const filtered: Record<string, LiveQuote> = {};
   for (const [sym, q] of Object.entries(next)) {
@@ -226,12 +303,12 @@ function setSnapshot(next: Record<string, LiveQuote>) {
   }
   snapshotState = filtered;
   listeners.forEach(l => l(snapshotState));
+  if (!fromBroadcast && isFeedLeader && feedBroadcastChannel) {
+    try { feedBroadcastChannel.postMessage({ type: "FEED_SNAPSHOT", senderId: FEED_TAB_ID, quotes: filtered }); } catch {}
+  }
 }
 
-function applyQuote(raw: LiveQuote & { p?: number; lastPrice?: number; c?: number; regularMarketPrice?: number; last?: number; close?: number; t?: number; timestamp?: number }) {
-  const payload = raw;
-  console.log('LIVE TICK RECEIVED:', payload);
-
+function applyQuote(raw: LiveQuote & { p?: number; lastPrice?: number; c?: number; regularMarketPrice?: number; last?: number; close?: number; t?: number; timestamp?: number }, fromBroadcast = false) {
   const mappedPrice = Number(
     raw?.price ??
     raw?.p ??
@@ -246,7 +323,6 @@ function applyQuote(raw: LiveQuote & { p?: number; lastPrice?: number; c?: numbe
   }
 
   const msg = { symbol: raw.symbol.toUpperCase().split(":").pop()!, price: mappedPrice };
-  console.log('🟢 LIVE TICK OVERRIDE:', { ticker: msg.symbol, price: msg.price });
 
   const rawTs = raw.ts ?? raw.t ?? (raw.timestamp ? (raw.timestamp < 1e11 ? raw.timestamp : Math.floor(raw.timestamp / 1000)) : Math.floor(Date.now() / 1000));
   const q: LiveQuote = {
@@ -276,6 +352,9 @@ function applyQuote(raw: LiveQuote & { p?: number; lastPrice?: number; c?: numbe
   lastEventAt = Date.now();
   listeners.forEach(l => l(snapshotState));
   tickListeners.forEach(l => l(q));
+  if (!fromBroadcast && isFeedLeader && feedBroadcastChannel) {
+    try { feedBroadcastChannel.postMessage({ type: "FEED_TICK", senderId: FEED_TAB_ID, quote: q }); } catch {}
+  }
 }
 
 export async function fetchLiveQuote(symbol: string): Promise<LiveQuote | null> {
@@ -485,6 +564,9 @@ function handleWsDisconnect() {
 }
 
 function connectWS() {
+  if (!isFeedLeader) {
+    return;
+  }
   if (!isMarketOpen()) {
     console.info("[Boot:PriceFeed] Market is CLOSED (Weekend/After-Hours). Disabling WebSocket connection attempts.");
     fetchLastOfficialClose();
@@ -551,8 +633,6 @@ function connectWS() {
           for (const q of j.quotes as LiveQuote[]) {
             const mappedPrice = Number((q as any)?.price ?? (q as any)?.p ?? (q as any)?.lastPrice ?? (q as any)?.c ?? (q as any)?.regularMarketPrice);
             if (q?.symbol && Number.isFinite(mappedPrice) && mappedPrice > 0) {
-              const msg = { symbol: q.symbol, price: mappedPrice };
-              console.log('🟢 LIVE TICK OVERRIDE:', { ticker: msg.symbol, price: msg.price });
               const normalized = { ...q, price: mappedPrice };
               if (!isBadTick(q.symbol, mappedPrice, q.prevClose)) {
                 next[q.symbol] = normalized;
@@ -573,7 +653,6 @@ function connectWS() {
             symbol: String(j.symbol),
             price: Number(j.price ?? j.p ?? j.lastPrice ?? j.c),
           };
-          console.log('🟢 LIVE TICK OVERRIDE:', { ticker: msg.symbol, price: msg.price });
           applyQuote({ ...j, symbol: msg.symbol, price: msg.price } as LiveQuote);
           setConn("LIVE");
           stopFallbackPolling();
@@ -693,6 +772,7 @@ function connectSSE() {
 export function ensurePriceFeed() {
   if (started) return;
   started = true;
+  initFeedBroadcastChannel();
   if (typeof console !== "undefined") {
     console.log("[Boot:PriceFeed] ensurePriceFeed() starting singleton price feed stream");
   }
@@ -795,8 +875,30 @@ export function ensurePriceFeed() {
       }, 500);
     };
     window.addEventListener("focus", handleMorningSync);
+    window.addEventListener("pageshow", () => {
+      try {
+        requestAnimationFrame(() => {
+          document.documentElement.style.transform = "translateZ(0)";
+          requestAnimationFrame(() => {
+            document.documentElement.style.transform = "";
+          });
+        });
+      } catch {}
+      handleMorningSync();
+    });
     if (typeof document !== "undefined") {
       document.addEventListener("visibilitychange", handleMorningSync);
+      document.addEventListener("resume", () => {
+        try {
+          requestAnimationFrame(() => {
+            document.documentElement.style.transform = "translateZ(0)";
+            requestAnimationFrame(() => {
+              document.documentElement.style.transform = "";
+            });
+          });
+        } catch {}
+        handleMorningSync();
+      });
     }
   }
 }

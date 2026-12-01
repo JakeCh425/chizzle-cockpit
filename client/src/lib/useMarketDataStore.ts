@@ -383,7 +383,14 @@ class MarketDataStore {
   private readonly BAD_TICK_THRESHOLD = 0.05; // 5% max instantaneous jump
   private throttleTimer: ReturnType<typeof setTimeout> | null = null;
   private lastNotifyAt = 0;
-  private readonly TICK_THROTTLE_MS = 250;
+  private readonly ACTIVE_TICK_THROTTLE_MS = 500;
+  private readonly IDLE_TICK_THROTTLE_MS = 1000;
+  private readonly IDLE_THRESHOLD_MS = 60_000;
+  private lastUserActivityAt = Date.now();
+  private readonly MAX_LOG_ENTRIES = 50;
+  private readonly MAX_CANDLE_BUFFER = 250;
+  private tickLogs: string[] = [];
+  private candleBuffers: Record<string, any[]> = {};
 
   constructor() {
     clearStaleCachedPrices();
@@ -396,6 +403,40 @@ class MarketDataStore {
       previousClose: {},
       setupAlerts: {},
     };
+    if (typeof window !== "undefined") {
+      let lastMark = 0;
+      const markActive = () => {
+        const now = Date.now();
+        if (now - lastMark > 5000) {
+          lastMark = now;
+          this.lastUserActivityAt = now;
+        }
+      };
+      window.addEventListener("pointerdown", markActive, { passive: true });
+      window.addEventListener("keydown", markActive, { passive: true });
+      window.addEventListener("scroll", markActive, { passive: true });
+    }
+  }
+
+  public appendLog(entry: string): void {
+    this.tickLogs = [...this.tickLogs, entry].slice(-this.MAX_LOG_ENTRIES);
+  }
+
+  public appendCandle(symbol: string, candle: any): void {
+    const sym = (symbol || "").toUpperCase().trim();
+    if (!sym || !candle) return;
+    const prev = this.candleBuffers[sym] || [];
+    this.candleBuffers[sym] = [...prev, candle].slice(-this.MAX_CANDLE_BUFFER);
+  }
+
+  public getTickLogs(): string[] {
+    return this.tickLogs;
+  }
+
+  private getEffectiveThrottleMs(): number {
+    const isHidden = typeof document !== "undefined" && document.visibilityState === "hidden";
+    const isIdle = Date.now() - this.lastUserActivityAt > this.IDLE_THRESHOLD_MS;
+    return isHidden || isIdle ? this.IDLE_TICK_THROTTLE_MS : this.ACTIVE_TICK_THROTTLE_MS;
   }
 
   public get tickers(): Record<string, TickerData> {
@@ -414,11 +455,12 @@ class MarketDataStore {
     return this.state.prices[sym] ?? (sym === this.state.activeTicker ? this.state.currentPrice : null) ?? null;
   }
 
-  /** Batch/throttle high-frequency tick commits to at most once every 300ms. */
+  /** Batch/throttle high-frequency tick commits to 500ms active / 1000ms idle (>60s). */
   public scheduleThrottledNotify(): void {
     const now = Date.now();
+    const throttleMs = this.getEffectiveThrottleMs();
     const elapsed = now - this.lastNotifyAt;
-    if (elapsed >= this.TICK_THROTTLE_MS) {
+    if (elapsed >= throttleMs) {
       if (this.throttleTimer) {
         clearTimeout(this.throttleTimer);
         this.throttleTimer = null;
@@ -432,7 +474,7 @@ class MarketDataStore {
         this.throttleTimer = null;
         this.lastNotifyAt = Date.now();
         this.notify();
-      }, this.TICK_THROTTLE_MS - elapsed);
+      }, throttleMs - elapsed);
     }
   }
 
@@ -870,9 +912,6 @@ class MarketDataStore {
    * - Drops bad ticks (> 5% jump) without updating candlestickSeries or global currentPrice.
    */
   public validateAndApplyTick(rawTick: MarketTick): boolean {
-    const payload = rawTick;
-    console.log('LIVE TICK RECEIVED:', payload);
-
     const mappedPrice = extractQuotePrice(rawTick);
     if (!rawTick || !rawTick.symbol || mappedPrice == null || !Number.isFinite(mappedPrice) || mappedPrice <= 0) {
       return false;
@@ -880,8 +919,7 @@ class MarketDataStore {
 
     const tick = { ...rawTick, price: mappedPrice };
     const sym = tick.symbol.toUpperCase().split(":").pop()!;
-    const msg = { symbol: sym, price: mappedPrice };
-    console.log('🟢 LIVE TICK OVERRIDE:', { ticker: msg.symbol, price: msg.price });
+    this.appendLog(`${sym}:${mappedPrice}`);
 
     // 4. Timestamp Validation (Stale Data Rejection):
     // When a quote is received from the API, check its timestamp.
@@ -1005,7 +1043,6 @@ class MarketDataStore {
       const res = await fetch(`/api/quote/${encodeURIComponent(sym)}`).catch(() => null);
       if (res && res.ok) {
         const payload = await res.json();
-        console.log('LIVE TICK RECEIVED:', payload);
         const mappedPrice = extractQuotePrice(payload);
         if (mappedPrice != null && mappedPrice > 0) {
           const applied = this.validateAndApplyTick({
@@ -1036,7 +1073,6 @@ class MarketDataStore {
 
     for (const [s, rawQ] of Object.entries(quotes || {})) {
       if (!rawQ) continue;
-      console.log('LIVE TICK RECEIVED:', rawQ);
       const mappedPrice = extractQuotePrice(rawQ);
       if (mappedPrice == null || !Number.isFinite(mappedPrice) || mappedPrice <= 0) continue;
       const q: LiveQuote = { ...rawQ, price: mappedPrice };

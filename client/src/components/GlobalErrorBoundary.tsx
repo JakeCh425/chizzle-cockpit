@@ -15,6 +15,8 @@ export class GlobalErrorBoundary extends Component<
   GlobalErrorBoundaryProps,
   GlobalErrorBoundaryState
 > {
+  private autoRecoverTimer: ReturnType<typeof setTimeout> | null = null;
+
   public state: GlobalErrorBoundaryState = {
     hasError: false,
     error: null,
@@ -23,6 +25,13 @@ export class GlobalErrorBoundary extends Component<
 
   public static getDerivedStateFromError(error: Error): Partial<GlobalErrorBoundaryState> {
     return { hasError: true, error };
+  }
+
+  public componentWillUnmount() {
+    if (this.autoRecoverTimer) {
+      clearTimeout(this.autoRecoverTimer);
+      this.autoRecoverTimer = null;
+    }
   }
 
   public componentDidCatch(error: Error, info: ErrorInfo) {
@@ -42,6 +51,20 @@ export class GlobalErrorBoundary extends Component<
       }
     } catch {}
     console.error("[GlobalErrorBoundary] Caught root exception:", error, info);
+
+    // Self-healing auto-recovery: attempt clean remount after 2.5s (reload if it recurs immediately)
+    if (this.autoRecoverTimer) clearTimeout(this.autoRecoverTimer);
+    const lastRecoverAt = Number(sessionStorage.getItem("chizzle_last_auto_recover") || 0);
+    const now = Date.now();
+    this.autoRecoverTimer = setTimeout(() => {
+      this.autoRecoverTimer = null;
+      if (now - lastRecoverAt < 10_000) {
+        if (typeof window !== "undefined") window.location.reload();
+        return;
+      }
+      try { sessionStorage.setItem("chizzle_last_auto_recover", String(now)); } catch {}
+      this.setState({ hasError: false, error: null, componentStack: "" });
+    }, 2500);
   }
 
   private handleReload = () => {
@@ -87,7 +110,7 @@ export class GlobalErrorBoundary extends Component<
           <div className="flex items-center gap-2.5 text-rose-400">
             <ShieldAlert className="w-5 h-5 shrink-0" />
             <h1 className="text-sm font-black uppercase tracking-wider">
-              Live Desk Recovery — Uncaught Runtime Exception
+              [ ↻ Recovering Live Desk... ]
             </h1>
           </div>
 
