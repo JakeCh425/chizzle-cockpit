@@ -17,6 +17,38 @@ async function parseJsonSafe<T>(res: Response): Promise<T> {
   return (await res.json()) as T;
 }
 
+/**
+ * Strict JSON Guard for background polls & wake-up fetches:
+ * Verifies res.ok AND content-type: application/json before calling res.json().
+ * Returns null silently on HTML error pages (502/503), network drops, or timeouts.
+ */
+export async function safeFetchJson<T = any>(
+  url: string,
+  options?: RequestInit & { timeoutMs?: number }
+): Promise<T | null> {
+  const { timeoutMs = 8000, signal, ...fetchOpts } = options || {};
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+  if (signal) {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener("abort", () => controller.abort(), { once: true });
+  }
+
+  try {
+    const fullUrl = url.startsWith("http") ? url : `${API_BASE}${url}`;
+    const res = await fetch(fullUrl, { ...fetchOpts, signal: controller.signal });
+    if (!res.ok) return null;
+    const ct = res.headers.get("content-type") || "";
+    if (!ct.toLowerCase().includes("application/json")) return null;
+    return (await res.json()) as T;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
 export async function apiRequest(
   method: string,
   url: string,

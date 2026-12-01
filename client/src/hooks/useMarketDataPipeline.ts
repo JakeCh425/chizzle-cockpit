@@ -1,6 +1,7 @@
 import { useEffect, useRef, useCallback, useState } from "react";
 import { globalStore, useMarketDataStore, type MarketTick } from "@/lib/useMarketDataStore";
 import { isMarketOpen, reconnectPriceFeed, subscribeSymbol } from "@/lib/priceFeed";
+import { safeFetchJson } from "@/lib/queryClient";
 
 /**
  * Singleton Root WebSocket Pipeline Manager (Single Source of Truth)
@@ -180,12 +181,12 @@ export function useMarketDataPipeline(watchlist?: string[]) {
 
     const pollBackupOnce = async () => {
       try {
-        const res = await fetch("/api/prices");
-        if (!res.ok) return;
-        const payload = await res.json();
+        const payload = await safeFetchJson<Record<string, any>>("/api/prices", { timeoutMs: 6000 });
         if (payload && typeof payload === "object") {
           for (const tick of Object.values(payload)) {
-            if (tick) marketDataPipeline.handleIncomingTick(tick);
+            if (tick && Number.isFinite(Number(tick.price)) && Number(tick.price) > 0) {
+              marketDataPipeline.handleIncomingTick(tick);
+            }
           }
         }
       } catch {

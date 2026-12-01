@@ -1,11 +1,22 @@
 import { createRoot } from "react-dom/client";
 import App from "./App";
+import GlobalErrorBoundary from "./components/GlobalErrorBoundary";
 import "./index.css";
 
-// Auto-reload if Render deploys a new build while a tab is backgrounded and a lazy chunk is stale
 if (typeof window !== "undefined") {
+  // Auto-reload if Render deploys a new build while a tab is backgrounded and a lazy chunk is stale
   window.addEventListener("vite:preloadError", () => {
     window.location.reload();
+  });
+
+  // Catch and log async background rejections/errors cleanly so they never tear down workers or UI
+  window.addEventListener("error", (event) => {
+    console.warn("[GlobalErrorListener] Caught window error:", event.message || event.error);
+  });
+
+  window.addEventListener("unhandledrejection", (event) => {
+    console.warn("[GlobalErrorListener] Caught unhandledrejection:", event.reason);
+    event.preventDefault();
   });
 }
 
@@ -26,4 +37,8 @@ if (!window.location.hash) {
   window.location.hash = "#/";
 }
 
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(
+  <GlobalErrorBoundary>
+    <App />
+  </GlobalErrorBoundary>
+);

@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { isMarketOpen, getMarketStatus, getEtTimeParts, isUSMarketHoliday, type MarketStatusInfo } from "./marketHours";
+import { safeFetchJson } from "./queryClient";
 import { marketDataStore, globalStore, useMarketDataStore, STALE_TICK_THRESHOLD_MS, LIVE_EXCHANGE_TIMEOUT_MS, STATIC_LAST_CLOSE_BADGE } from "./useMarketDataStore";
 
 export { isMarketOpen, getMarketStatus, getEtTimeParts, isUSMarketHoliday, type MarketStatusInfo, marketDataStore, globalStore, useMarketDataStore, STALE_TICK_THRESHOLD_MS, LIVE_EXCHANGE_TIMEOUT_MS, STATIC_LAST_CLOSE_BADGE };
@@ -280,10 +281,8 @@ function applyQuote(raw: LiveQuote & { p?: number; lastPrice?: number; c?: numbe
 export async function fetchLiveQuote(symbol: string): Promise<LiveQuote | null> {
   const sym = symbol.toUpperCase().trim().split(":").pop()!;
   try {
-    const res = await fetch(`${API_BASE}/api/quote/${encodeURIComponent(sym)}`);
-    if (!res.ok) return null;
-    const payload = await res.json();
-    console.log('LIVE TICK RECEIVED:', payload);
+    const payload = await safeFetchJson<any>(`${API_BASE}/api/quote/${encodeURIComponent(sym)}`, { timeoutMs: 6000 });
+    if (!payload) return null;
     const mappedPrice = Number(
       payload?.price ??
       payload?.p ??
@@ -300,6 +299,9 @@ export async function fetchLiveQuote(symbol: string): Promise<LiveQuote | null> 
       change: Number(payload?.change ?? payload?.d ?? 0),
       changePct: Number(payload?.changePct ?? payload?.dp ?? 0),
       prevClose: Number(payload?.prevClose ?? payload?.pc ?? mappedPrice),
+      high: Number(payload?.high ?? payload?.h ?? mappedPrice),
+      low: Number(payload?.low ?? payload?.l ?? mappedPrice),
+      open: Number(payload?.open ?? payload?.o ?? mappedPrice),
       source: payload?.source || "FINNHUB",
       ts: Number(payload?.ts ?? payload?.t ?? Math.floor(Date.now() / 1000)),
       receivedAt: Date.now(),
@@ -340,13 +342,14 @@ function ensureBackgroundWsReconnect() {
 
 export async function fetchLastOfficialClose(): Promise<Record<string, LiveQuote>> {
   try {
-    const res = await fetch(`${API_BASE}/api/prices`);
-    if (!res.ok) return snapshotState;
-    const j = await res.json();
+    const j = await safeFetchJson<Record<string, LiveQuote>>(`${API_BASE}/api/prices`, { timeoutMs: 6000 });
     if (!j || typeof j !== "object") return snapshotState;
     const next: Record<string, LiveQuote> = {};
     for (const k of Object.keys(j)) {
-      if (j[k]) next[k] = j[k];
+      const q = j[k];
+      if (q && Number.isFinite(Number(q.price)) && Number(q.price) > 0) {
+        next[k] = q;
+      }
     }
     lastEventAt = Date.now();
     setSnapshot(next);

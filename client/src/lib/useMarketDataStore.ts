@@ -1,5 +1,6 @@
-import { useSyncExternalStore } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { isMarketOpen, getMarketStatus, reconnectPriceFeed, type LiveQuote, type ConnState } from "./priceFeed";
+import { safeFetchJson } from "./queryClient";
 import { type CardThemePreset, CARD_THEME_STORAGE_KEY, DEFAULT_CARD_THEME } from "./cardTheme";
 import type { SetupVisualStage } from "./statusTheme";
 
@@ -1285,7 +1286,10 @@ class MarketDataStore {
               price: singlePrice,
               change: (data as any).change ?? (data as any).d ?? 0,
               changePct: (data as any).changePct ?? (data as any).dp ?? 0,
-              prevClose: (data as any).prevClose ?? (data as any).pc,
+              prevClose: (data as any).prevClose ?? (data as any).pc ?? singlePrice,
+              high: (data as any).high ?? (data as any).h ?? singlePrice,
+              low: (data as any).low ?? (data as any).l ?? singlePrice,
+              open: (data as any).open ?? (data as any).o ?? singlePrice,
               source: (data as any).source || "LAST_CLOSE",
               ts: Math.floor(Date.now() / 1000),
               receivedAt: Date.now(),
@@ -1367,16 +1371,25 @@ export function useMarketPrice(symbol?: string | null): number | null {
 }
 
 /**
- * Convenience hook to inspect market data feed status
+ * Convenience hook to inspect market data feed status (primitive selectors prevent React Error #185)
  */
 export function useMarketStatus() {
-  return useMarketDataStore((s) => ({
-    status: s.status,
-    isDelayed: s.isDelayed,
-    isReconnecting: s.isReconnecting,
-    lastEventAt: s.lastEventAt,
-    lastTickTimestamp: s.lastTickTimestamp,
-  }));
+  const status = useMarketDataStore((s) => s.status);
+  const isDelayed = useMarketDataStore((s) => s.isDelayed);
+  const isReconnecting = useMarketDataStore((s) => s.isReconnecting);
+  const lastEventAt = useMarketDataStore((s) => s.lastEventAt);
+  const lastTickTimestamp = useMarketDataStore((s) => s.lastTickTimestamp);
+
+  return useMemo(
+    () => ({
+      status,
+      isDelayed,
+      isReconnecting,
+      lastEventAt,
+      lastTickTimestamp,
+    }),
+    [status, isDelayed, isReconnecting, lastEventAt, lastTickTimestamp]
+  );
 }
 
 /**
@@ -1454,10 +1467,8 @@ export class MarketDataDistributor {
       const url = symList.length > 0
         ? `/quotes?symbols=${encodeURIComponent(symList.join(","))}`
         : "/api/prices";
-      const res = await fetch(url).catch(() => null);
-      if (res && res.ok) {
-        const payload = await res.json().catch(() => null);
-        if (payload && typeof payload === "object") {
+      const payload = await safeFetchJson<any>(url, { timeoutMs: 6000 });
+      if (payload && typeof payload === "object") {
           // Update store without blanking existing prices
           if (Array.isArray(payload)) {
             for (const item of payload) {
@@ -1484,7 +1495,6 @@ export class MarketDataDistributor {
               }
             }
           }
-        }
       }
     } catch {
       // Graceful silence on network hiccup to prevent terminal spam
