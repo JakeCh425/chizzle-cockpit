@@ -335,18 +335,28 @@ export function ActiveExecutionHeroCard({
           </div>
 
           {/* Col 2: Protective Stop */}
-          <div className="flex flex-col border-l border-slate-800/80 pl-3">
+          {(() => {
+            const stopRiskPerShare = Math.max(0, safeEntry - safeStop);
+            const totalStopLossDollars = safeNum(calculatedShares, 0) * stopRiskPerShare;
+            const stopLossPct = safeEntry > 0 ? (stopRiskPerShare / safeEntry) * 100 : 0;
+            return (
+          <div className="flex flex-col border-l border-slate-800/80 pl-3 gap-0.5">
             <span className="text-[11px] font-mono uppercase tracking-wider text-rose-400 font-semibold">
               STOP (-1.0R)
             </span>
             <span className="text-2xl font-bold font-mono text-rose-400 tabular-nums">
-              ${trade.stopLoss.toFixed(2)}
+              Stop ${safeStop.toFixed(2)}
             </span>
-            <span className="text-xs font-mono text-rose-300/80 tabular-nums">
-              -${plannedLoss.toFixed(2)} (1.0R Risk)
+            <span className="text-xs text-rose-400 font-mono tabular-nums font-semibold">
+              -${totalStopLossDollars.toFixed(2)} (-{stopLossPct.toFixed(2)}%)
             </span>
-            <span className="sr-only">Stop Loss (1.0R) -${plannedLoss.toFixed(2)}</span>
+            <span className="text-xs text-slate-400 font-mono tabular-nums">
+              -${stopRiskPerShare.toFixed(2)} / sh
+            </span>
+            <span className="sr-only">Stop Loss (1.0R) -${totalStopLossDollars.toFixed(2)}</span>
           </div>
+            );
+          })()}
 
           {/* Col 3: Target 1 (1.5R) */}
           <div className="flex flex-col border-l border-slate-800/80 pl-3">

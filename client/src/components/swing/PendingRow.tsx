@@ -46,6 +46,11 @@ export interface PendingRowProps {
 
 const RISK_PRESETS = [0.01, 0.015, 0.02, 0.025, 0.03] as const;
 
+function safeNum(val: unknown, fallback = 0): number {
+  const n = Number(val);
+  return Number.isFinite(n) ? n : fallback;
+}
+
 export const PendingRow = React.memo(function PendingRow({
   setup,
   d: propD,
@@ -484,12 +489,25 @@ export const PendingRow = React.memo(function PendingRow({
         )}
 
         {/* Entry / Stop + Distinct Color-Coded 3-Column Target Strip */}
+        {(() => {
+          const safeEntryPx = safeNum(math.entryPrice, 0);
+          const safeStopPx = safeNum(math.stopLoss, 0);
+          const stopRiskPerShare = Math.max(0, safeEntryPx - safeStopPx);
+          const totalStopLossDollars = safeNum(math.shares, 0) * stopRiskPerShare;
+          const stopLossPct = safeEntryPx > 0 ? (stopRiskPerShare / safeEntryPx) * 100 : 0;
+          return (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5" style={cardTypo.fontStyle}>
           <div className="flex flex-col p-3 rounded-lg bg-slate-900/70 border border-slate-800/80 gap-0.5">
             <span className={`${cardTypo.labelClass} font-bold text-slate-400 uppercase tracking-wider`}>Entry / Stop</span>
-            <span className={`${cardTypo.priceClass} tabular-nums ${PRICE_COLOR_CLASSES.entry}`}>${math.entryPrice.toFixed(2)}</span>
+            <span className={`${cardTypo.priceClass} tabular-nums ${PRICE_COLOR_CLASSES.entry}`}>${safeEntryPx.toFixed(2)}</span>
             <span className={`text-xs tabular-nums font-bold ${PRICE_COLOR_CLASSES.stop}`}>
-              Stop ${math.stopLoss.toFixed(2)} ({math.stopPct.toFixed(2)}%)
+              Stop ${safeStopPx.toFixed(2)}
+            </span>
+            <span className="text-xs text-rose-400 font-mono tabular-nums font-semibold">
+              -${totalStopLossDollars.toFixed(2)} (-{stopLossPct.toFixed(2)}%)
+            </span>
+            <span className="text-xs text-slate-400 font-mono tabular-nums">
+              -${stopRiskPerShare.toFixed(2)} / sh
             </span>
           </div>
 
@@ -526,6 +544,8 @@ export const PendingRow = React.memo(function PendingRow({
             </span>
           </div>
         </div>
+          );
+        })()}
       </div>
 
       {/* Col 6: AI Insights Action & Practice Simulator Trigger & Pass */}
