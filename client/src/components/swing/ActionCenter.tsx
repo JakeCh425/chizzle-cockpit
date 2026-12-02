@@ -11,12 +11,17 @@ import { Activity, AlertTriangle, BookOpen, Check, ChevronDown, ChevronUp, Chevr
 import type { ScanSelection, SwingDecision, SwingSettings } from "@shared/swingDecision";
 import { levelsInvalidOf } from "@shared/swingDecision";
 import { actionGroupOf, setupIdOf, effectivePlan } from "@shared/practicePlan";
-import { sortForCockpit } from "@shared/readyAlerts";
+import {
+  sortForCockpit,
+  isReadyDeskEligible,
+  buildReadyDeskDedupeKey,
+  type ReadyDeskMarketContext,
+} from "@shared/readyAlerts";
 import { swingGet, swingSend, type WatchlistResp } from "@/lib/swing";
 import { snapshotOf } from "@/lib/journal";
 import { activeVersion, staleVersion, useSelectedPlans } from "@/lib/plans";
 import { usePersistentState } from "@/hooks/use-persistent-state";
-import { queryClient } from "@/lib/queryClient";
+import { queryClient, safeFetchJson } from "@/lib/queryClient";
 import SwingChart, { type Tf } from "./SwingChart";
 import { useScan } from "./SwingWorkspace";
 import { AlertsPanel } from "./PriceAlerts";
@@ -1574,15 +1579,33 @@ function ActionCenterInner() {
   const tradesQ = useSwingTrades();
   const openTrades = safeArray(tradesQ.data?.trades).filter((t) => t.status === "ARMED" || t.status === "ACTIVE");
 
+  const serverReadyQ = useQuery<{ readySetups: Array<Record<string, any>>; serverTimeCT: string }>({
+    queryKey: ["/api/setups/ready"],
+    queryFn: async () => (await safeFetchJson("/api/setups/ready", { timeoutMs: 6000 })) ?? { readySetups: [], serverTimeCT: "" },
+    refetchInterval: () => (isMarketOpen() ? 10_000 : false),
+    refetchOnWindowFocus: true,
+    staleTime: 5_000,
+  });
+
   useEffect(() => {
     if (typeof window === "undefined") return;
     const onWakeSync = () => {
+      void serverReadyQ.refetch();
       void scan.refetch?.();
       void setupScanner.refetch?.();
     };
+    const onVisChange = () => {
+      if (document.visibilityState === "visible") {
+        void serverReadyQ.refetch();
+      }
+    };
     window.addEventListener("chizzle:wake-sync", onWakeSync);
-    return () => window.removeEventListener("chizzle:wake-sync", onWakeSync);
-  }, [scan.refetch, setupScanner.refetch]);
+    document.addEventListener("visibilitychange", onVisChange);
+    return () => {
+      window.removeEventListener("chizzle:wake-sync", onWakeSync);
+      document.removeEventListener("visibilitychange", onVisChange);
+    };
+  }, [serverReadyQ.refetch, scan.refetch, setupScanner.refetch]);
   const lockedSyms = new Set(openTrades.map((t) => t.symbol));
   const livePricesMap = useMarketDataStore((s) => s.prices);
   const prices = useMemo(() => {
@@ -1763,11 +1786,14 @@ function ActionCenterInner() {
   const handlePassSetup = useCallback((ticker: string) => {
     if (!ticker) return;
     setPassedTickers((prev) => Array.from(new Set([...(prev || []), ticker])));
+    fetch(`/api/setups/ready/${encodeURIComponent(ticker)}`, { method: "DELETE" })
+      .then(() => serverReadyQ.refetch())
+      .catch(() => {});
     toast({
       title: "Ticker Passed & Moved to Watchlist",
       description: `${ticker} marked as IGNORED and moved to [ 👁️ DEFAULT WATCHLIST & PASSED ].`,
     });
-  }, [setPassedTickers, toast]);
+  }, [setPassedTickers, toast, serverReadyQ]);
 
   const handleRestoreSetup = useCallback((ticker: string) => {
     if (!ticker) return;
@@ -1882,7 +1908,10 @@ function ActionCenterInner() {
   const handleHeroDismiss = useCallback((symbol: string) => {
     strategyEngine.dismissHeroTrade(symbol);
     tradeSetupStore.dismissHeroTrade(symbol);
-  }, [strategyEngine]);
+    fetch(`/api/setups/ready/${encodeURIComponent(symbol)}`, { method: "DELETE" })
+      .then(() => serverReadyQ.refetch())
+      .catch(() => {});
+  }, [strategyEngine, serverReadyQ]);
 
   // Strict State-Routing Gatekeeper for the "Active Execution Zone":
   // A card may ONLY mount in the top row if isSetupReady === true AND levelsValid === true AND 1hCandleConfirmed === true.
@@ -2260,9 +2289,21 @@ function ActionCenterInner() {
     });
   }, [validSetups, prices, marketStore.prices, global?.livePrices, global?.confirmedSetups, macroRegime, global?.isPracticeMode]);
 
-  const dispatchedReadyKeysRef = useRef<Set<string>>(new Set());
+  const previousStageByTickerRef = useRef<Record<string, string>>({});
+  const dispatchedReadyKeysRef = useRef<Set<string>>(
+    (() => {
+      try {
+        const raw = typeof sessionStorage !== "undefined" ? sessionStorage.getItem("chizzle_dispatched_ready_keys") : null;
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) return new Set(parsed.slice(-100));
+        }
+      } catch {}
+      return new Set<string>();
+    })()
+  );
 
-  // Record exact Entry-Hit & Confirmed-Ready timestamps in tradeSetupStore + auto-dispatch Telegram/Email alerts
+  // Record exact Entry-Hit & Confirmed-Ready timestamps in tradeSetupStore (never dispatches alerts directly)
   useEffect(() => {
     for (const s of setups) {
       if (!s.symbol) continue;
@@ -2270,45 +2311,9 @@ function ActionCenterInner() {
       tradeSetupStore.syncEntryTouchTimestamp(s.symbol, prox, isMarketOpenNow);
       if (s.stage === "READY") {
         tradeSetupStore.markConfirmedReady(s.symbol);
-        if (isMarketOpenNow) {
-          const entryPx = Number((s as any).projectedEntry ?? s.entryPrice ?? 0);
-          const stopPx = Number((s as any).stopLoss ?? s.structuralStop ?? +(entryPx * 0.98).toFixed(2));
-          const livePx = Number(marketStore.prices[s.symbol] ?? s.currentPrice ?? entryPx);
-          const cap = tickerCapitalMap[s.symbol] ?? standardCapital;
-          const calc = computeSwingPositionMath({
-            entryPrice: entryPx,
-            stopLoss: stopPx,
-            capital: cap,
-            accountEquity: safeEquity,
-          });
-          const key = `${s.symbol}_READY_${entryPx.toFixed(2)}`;
-          if (calc && entryPx > 0 && !dispatchedReadyKeysRef.current.has(key)) {
-            dispatchedReadyKeysRef.current.add(key);
-            fetch("/api/alerts/dispatch", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                ticker: s.symbol,
-                stage: "READY",
-                confirmedTime: tradeSetupStore.getTimestamps(s.symbol).confirmedReadyAt || "LIVE",
-                livePrice: livePx,
-                entryPrice: entryPx,
-                stopLoss: calc.stopLoss,
-                shares: calc.shares,
-                allocated: calc.actualCapitalDeployed,
-                dollarRisk: calc.totalRisk,
-                equityRiskPct: calc.equityRiskPct,
-                target1_5R: +calc.target1_5R.toFixed(2),
-                profit1_5R: calc.profit1_5,
-                target2_0R: +calc.target2_0R.toFixed(2),
-                profit2_0R: calc.profit2_0,
-              }),
-            }).catch(() => {});
-          }
-        }
       }
     }
-  }, [setups, isMarketOpenNow, marketStore.prices, tickerCapitalMap, safeEquity]);
+  }, [setups, isMarketOpenNow]);
 
   // Sync unified setup stages to globalStore so Header, Watchlist, and Wealth Studio match 1-to-1
   useEffect(() => {
@@ -2331,15 +2336,50 @@ function ActionCenterInner() {
     }
   }, [marketCyclePhase, isPractice]);
 
+  const readyDeskMarketContext: ReadyDeskMarketContext = useMemo(() => {
+    let withinAlertHours = isMarketOpenNow;
+    try {
+      const parts = new Intl.DateTimeFormat("en-US", {
+        timeZone: "America/Chicago",
+        weekday: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      }).formatToParts(new Date());
+      const wd = parts.find((p) => p.type === "weekday")?.value || "";
+      const hr = Number(parts.find((p) => p.type === "hour")?.value || 0);
+      const min = Number(parts.find((p) => p.type === "minute")?.value || 0);
+      const totalMin = hr * 60 + min;
+      withinAlertHours = wd !== "Sat" && wd !== "Sun" && totalMin >= 8 * 60 + 30 && totalMin <= 14 * 60 + 45;
+    } catch {}
+    return {
+      isPracticeMode: isPractice,
+      isRegularTradingHours: isMarketOpenNow && marketCyclePhase === "RTH" && withinAlertHours,
+      isMacroStandDown: macroRegime === "STAND_DOWN",
+      isSelectiveOverride: macroRegime === "SELECTIVE",
+    };
+  }, [isPractice, isMarketOpenNow, marketCyclePhase, macroRegime]);
+
   const readySetups = useMemo(() => {
-    if (!isPractice && (!isMarketOpenNow || marketCyclePhase !== "RTH")) return [];
+    const serverReadyList = Array.isArray(serverReadyQ.data?.readySetups) ? serverReadyQ.data.readySetups : [];
+    const serverReadyBySym = new Map<string, Record<string, any>>();
+    for (const srv of serverReadyList) {
+      const sym = String(srv?.ticker || "").trim().toUpperCase();
+      if (sym && !lockedSyms.has(sym)) {
+        serverReadyBySym.set(sym, srv);
+      }
+    }
+
+    if (!isPractice && (!isMarketOpenNow || marketCyclePhase !== "RTH") && serverReadyBySym.size === 0) return [];
     const nowMs = Date.now();
-    return setups
+    const localFiltered = setups
       .filter((s) => {
+        const sym = String(s.symbol || "").toUpperCase();
+        if (serverReadyBySym.has(sym)) return true; // Never demote a server-confirmed Ready setup
         if (s.stage !== "READY" || lockedSyms.has(s.symbol)) return false;
         const hrs = (s as any).hoursToEarnings;
         const hasEarningsRisk =
-          !ETF_SKIP_EARNINGS.has((s.symbol || "").toUpperCase()) &&
+          !ETF_SKIP_EARNINGS.has(sym) &&
           (Boolean((s as any).earningsWithin48h) || (hrs != null && Number(hrs) <= 48));
         if (hasEarningsRisk) return false;
 
@@ -2376,7 +2416,7 @@ function ActionCenterInner() {
 
           const rawQTs = (s as any).quoteTimestamp ? Date.parse(String((s as any).quoteTimestamp)) : 0;
           const quoteTsMs = Number.isFinite(rawQTs) && rawQTs > 0 ? rawQTs : marketStore.lastTickTimestamp;
-          if (quoteTsMs > 0 && nowMs - quoteTsMs > 60_000) return false;
+          const quoteAgeSeconds = quoteTsMs > 0 ? Math.max(0, (nowMs - quoteTsMs) / 1000) : 999;
 
           const ts = tradeSetupStore.getTimestamps(s.symbol);
           const lc = evaluateReadyCardLifecycle({
@@ -2391,11 +2431,174 @@ function ActionCenterInner() {
             nowMs,
           });
           if (lc.removalReason !== null) return false;
+
+          const is1HCandleClosedGreen = Boolean(
+            (s as any).hasClosed1HReversal ||
+              (s as any).last1HGreen ||
+              s.setupStatus === "READY_TO_TRADE"
+          );
+
+          return isReadyDeskEligible(
+            {
+              ticker: s.symbol,
+              stage: s.stage,
+              step: 3,
+              is1HCandleClosedGreen,
+              entryTouchedAt: ts.entryTouchedAt,
+              hasEarningsWithin48h: hasEarningsRisk,
+              livePrice: livePx,
+              stopLoss: stopPx,
+              maxChasePrice: lc.validity.maxChasePrice,
+              quoteAgeSeconds,
+            },
+            readyDeskMarketContext
+          );
         }
         return true;
       })
-      .sort((a, b) => b.score - a.score);
-  }, [setups, lockedSyms, isMarketOpenNow, marketCyclePhase, isPractice, marketStore.prices, marketStore.lastTickTimestamp, global?.livePrices, prices]);
+      .map((s) => {
+        const srv = serverReadyBySym.get(String(s.symbol || "").toUpperCase());
+        if (!srv) return s;
+        return {
+          ...s,
+          stage: "READY" as SetupVisualStage,
+          setupStatus: "READY_TO_TRADE" as const,
+          entryPrice: safeNum(srv.entryPrice, s.entryPrice ?? 0),
+          projectedEntry: safeNum(srv.entryPrice, s.entryPrice ?? 0),
+          structuralStop: safeNum(srv.stopLoss, s.structuralStop ?? 0),
+          stopLoss: safeNum(srv.stopLoss, s.structuralStop ?? 0),
+          target1: safeNum(srv.target1_5R, s.target1 ?? 0),
+          target2: safeNum(srv.target2_0R, s.target2 ?? 0),
+          target3: safeNum(srv.target3_0R, 0),
+          alertSent: true,
+          confirmedAt: srv.confirmedAt,
+          expiresAt: srv.expiresAt,
+          maxChasePrice: srv.maxChasePrice,
+        };
+      });
+
+    // Guarantee any server-confirmed Ready setup not yet in local `setups` still mounts in READY TO TRADE
+    const localSyms = new Set(localFiltered.map((x) => String(x.symbol || "").toUpperCase()));
+    for (const [sym, srv] of serverReadyBySym.entries()) {
+      if (localSyms.has(sym)) continue;
+      localFiltered.push({
+        symbol: sym,
+        stage: "READY" as SetupVisualStage,
+        setupStatus: "READY_TO_TRADE",
+        setupType: "20-SMA Pullback Bounce",
+        currentPrice: safeNum(marketStore.prices[sym] ?? srv.livePrice, srv.entryPrice),
+        entryPrice: safeNum(srv.entryPrice, 0),
+        projectedEntry: safeNum(srv.entryPrice, 0),
+        structuralStop: safeNum(srv.stopLoss, 0),
+        stopLoss: safeNum(srv.stopLoss, 0),
+        target1: safeNum(srv.target1_5R, 0),
+        target2: safeNum(srv.target2_0R, 0),
+        target3: safeNum(srv.target3_0R, 0),
+        alertSent: true,
+        confirmedAt: srv.confirmedAt,
+        expiresAt: srv.expiresAt,
+        maxChasePrice: srv.maxChasePrice,
+        score: 95,
+      } as any);
+    }
+
+    return localFiltered.sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+  }, [setups, serverReadyQ.data?.readySetups, lockedSyms, isPractice, isMarketOpenNow, marketCyclePhase, marketStore.prices, marketStore.lastTickTimestamp, global?.livePrices, prices, readyDeskMarketContext]);
+
+  // Fire Telegram & Email alerts strictly on Stage 2 -> Stage 3 promotion into READY TO TRADE — PROP EXECUTION DESK
+  useEffect(() => {
+    const readySymSet = new Set(readySetups.map((s) => s.symbol));
+    for (const s of readySetups) {
+      if (!s.symbol) continue;
+      if (previousStageByTickerRef.current[s.symbol] === "READY") continue;
+
+      const entryPx = safeNum((s as any).projectedEntry ?? s.entryPrice, 0);
+      const rawStopPx = safeNum((s as any).stopLoss ?? s.structuralStop, +(entryPx * 0.98).toFixed(2));
+      const validatedStopDist = Math.min(
+        entryPx * 0.045,
+        Math.max(
+          rawStopPx > 0 && rawStopPx < entryPx ? entryPx - rawStopPx : entryPx * 0.02,
+          entryPx * 0.0125,
+          safeNum((s as any).atr ?? (s as any).atr14, 0)
+        )
+      );
+      const stopPx = Number((entryPx - validatedStopDist).toFixed(2));
+      const livePx = safeNum(marketStore.prices[s.symbol] ?? s.currentPrice, entryPx);
+      const cap = tickerCapitalMap[s.symbol] ?? standardCapital;
+      const calc = computeSwingPositionMath({
+        entryPrice: entryPx,
+        stopLoss: stopPx,
+        capital: cap,
+        accountEquity: safeEquity,
+        atr14: safeNum((s as any).atr ?? (s as any).atr14, 0),
+      });
+      const ts = tradeSetupStore.getTimestamps(s.symbol);
+      const confirmed1HCandleTimestamp = String((s as any).lastCompletedBar1H || new Date().toISOString().slice(0, 13));
+      const dedupeKey = buildReadyDeskDedupeKey(s.symbol, confirmed1HCandleTimestamp, entryPx);
+
+      const eligibleNow = isReadyDeskEligible(
+        {
+          ticker: s.symbol,
+          stage: "READY",
+          step: 3,
+          is1HCandleClosedGreen: true,
+          entryTouchedAt: ts.entryTouchedAt,
+          hasEarningsWithin48h: false,
+          livePrice: livePx,
+          stopLoss: stopPx,
+          maxChasePrice: +(entryPx * 1.0075).toFixed(2),
+          quoteAgeSeconds: 0,
+        },
+        readyDeskMarketContext
+      );
+
+      if (eligibleNow && calc && entryPx > 0 && !dispatchedReadyKeysRef.current.has(dedupeKey)) {
+        dispatchedReadyKeysRef.current.add(dedupeKey);
+        try {
+          if (typeof sessionStorage !== "undefined") {
+            sessionStorage.setItem("chizzle_dispatched_ready_keys", JSON.stringify(Array.from(dispatchedReadyKeysRef.current).slice(-100)));
+          }
+        } catch {}
+
+        fetch("/api/alerts/dispatch", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ticker: s.symbol,
+            stage: "READY",
+            step: 3,
+            is1HCandleClosedGreen: true,
+            isPracticeMode: isPractice,
+            entryTouchedAt: ts.entryTouchedAt,
+            hasEarningsWithin48h: false,
+            maxChasePrice: +(entryPx * 1.0075).toFixed(2),
+            quoteAgeSeconds: 0,
+            confirmedTime: ts.confirmedReadyAt || "LIVE",
+            confirmedCandleTimestamp: confirmed1HCandleTimestamp,
+            livePrice: livePx,
+            entryPrice: entryPx,
+            stopLoss: calc.stopLoss,
+            shares: calc.shares,
+            allocated: calc.actualCapitalDeployed,
+            dollarRisk: calc.totalRisk,
+            equityRiskPct: calc.equityRiskPct,
+            target1_5R: +calc.target1_5R.toFixed(2),
+            profit1_5R: calc.profit1_5,
+            target2_0R: +calc.target2_0R.toFixed(2),
+            profit2_0R: calc.profit2_0,
+          }),
+        }).catch(() => {});
+      }
+    }
+
+    const nextPrev: Record<string, string> = {};
+    for (const s of setups) {
+      if (s.symbol) {
+        nextPrev[s.symbol] = readySymSet.has(s.symbol) ? "READY" : s.stage;
+      }
+    }
+    previousStageByTickerRef.current = nextPrev;
+  }, [readySetups, setups, readyDeskMarketContext, marketStore.prices, tickerCapitalMap, safeEquity, isPractice]);
 
   // Confirmed/Ready setups in the Active Execution Zone: strictly use readySetups
   const confirmedRows = readySetups;
@@ -2520,7 +2723,39 @@ function ActionCenterInner() {
 
   // ─── Section 1: Watchlist & Chart State ───
   const [, setLocation] = useLocation();
-  const [selectedTicker, setSelectedTicker] = useState<string>("SPY");
+  const [selectedTicker, setSelectedTicker] = useState<string>(() => {
+    try {
+      const hash = typeof window !== "undefined" ? window.location.hash : "";
+      const qIdx = hash.indexOf("?");
+      const qs = qIdx >= 0 ? hash.slice(qIdx) : typeof window !== "undefined" ? window.location.search : "";
+      const t = new URLSearchParams(qs).get("ticker");
+      if (t) return t.trim().toUpperCase();
+    } catch {}
+    return "SPY";
+  });
+
+  // Deep-link ?ticker= auto-select + scroll into view on load
+  useEffect(() => {
+    try {
+      const hash = typeof window !== "undefined" ? window.location.hash : "";
+      const qIdx = hash.indexOf("?");
+      const qs = qIdx >= 0 ? hash.slice(qIdx) : typeof window !== "undefined" ? window.location.search : "";
+      const deepTicker = new URLSearchParams(qs).get("ticker")?.trim().toUpperCase();
+      if (!deepTicker) return;
+      setSelectedTicker(deepTicker);
+      global?.setActiveTicker?.(deepTicker);
+      globalStore.setActiveTicker(deepTicker);
+      const timer = setTimeout(() => {
+        const el =
+          document.querySelector(`[data-testid="ready-card-roi-${deepTicker}"]`)?.closest("[data-testid]") ||
+          document.querySelector(`[data-testid="waiting-row-${deepTicker}"]`);
+        if (el && typeof (el as HTMLElement).scrollIntoView === "function") {
+          (el as HTMLElement).scrollIntoView({ behavior: "smooth", block: "center" });
+        }
+      }, 450);
+      return () => clearTimeout(timer);
+    } catch {}
+  }, []);
 
   const handleView1HChart = useCallback(
     (sym: string) => {

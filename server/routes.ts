@@ -2807,6 +2807,35 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
   });
 
+  // ── Authoritative Server-Persisted Ready Desk Queue ──
+  app.get("/api/setups/ready", async (_req, res) => {
+    try {
+      const { getActiveReadySetups } = await import("./services/activeReadyStore");
+      const snap = priceSnapshot();
+      const liveMap: Record<string, number> = {};
+      if (Array.isArray(snap)) {
+        for (const q of snap) {
+          if (q?.symbol && typeof q.price === "number" && q.price > 0) {
+            liveMap[q.symbol.toUpperCase()] = q.price;
+          }
+        }
+      }
+      res.json(getActiveReadySetups(liveMap));
+    } catch (e: any) {
+      res.status(500).json({ readySetups: [], serverTimeCT: "", error: e?.message || String(e) });
+    }
+  });
+
+  app.delete("/api/setups/ready/:ticker", async (req, res) => {
+    try {
+      const { dismissActiveReadySetup } = await import("./services/activeReadyStore");
+      const removed = dismissActiveReadySetup(req.params.ticker);
+      res.json({ ok: true, removed });
+    } catch (e: any) {
+      res.status(500).json({ ok: false, error: e?.message || String(e) });
+    }
+  });
+
   // ── Ready-to-Trade Telegram & Email Alert Engine with 12h Deduplication ──
   app.get("/api/alerts/status", async (_req, res) => {
     const { getAlertDiagnosticsStatus } = await import("./services/tradeAlertDispatcher");
@@ -2841,8 +2870,18 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
   app.post("/api/alerts/dispatch", async (req, res) => {
     try {
+      const body = req.body || {};
+      const isTest = Boolean(body.isTestAlert || body.isTest);
+      if (
+        !isTest &&
+        (String(body.stage || "").toUpperCase() !== "READY" ||
+          body.is1HCandleClosedGreen !== true ||
+          body.isPracticeMode === true)
+      ) {
+        return res.json({ skipped: true, reason: "Not eligible for Ready Desk" });
+      }
       const { dispatchTradeAlert } = await import("./services/tradeAlertDispatcher");
-      const result = await dispatchTradeAlert(req.body || {});
+      const result = await dispatchTradeAlert(body);
       res.json(result);
     } catch (e: any) {
       res.status(500).json({ ok: false, error: e?.message || String(e) });

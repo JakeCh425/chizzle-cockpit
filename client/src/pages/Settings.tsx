@@ -1105,6 +1105,13 @@ function AlertChannelStatusCard() {
     emailConfigured: boolean;
     lastAlertSentAt?: string | null;
     lastError?: string | null;
+    recentDispatchedAlerts?: Array<{
+      timestamp: string;
+      ticker: string;
+      status: string;
+      reason: string;
+      dedupeKey?: string;
+    }>;
   }>({
     queryKey: ["/api/alerts/status"],
     staleTime: 15_000,
@@ -1183,6 +1190,38 @@ function AlertChannelStatusCard() {
           {statusQ.data?.lastError && (
             <span className="text-rose-300 truncate">Last Error: {statusQ.data.lastError}</span>
           )}
+        </div>
+      )}
+      {Array.isArray(statusQ.data?.recentDispatchedAlerts) && statusQ.data.recentDispatchedAlerts.length > 0 && (
+        <div className="pt-2 border-t border-slate-800 space-y-1.5">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+            Last 10 Dispatched Alerts
+          </div>
+          <div className="space-y-1 max-h-44 overflow-y-auto">
+            {statusQ.data.recentDispatchedAlerts.slice(0, 10).map((a, idx) => (
+              <div
+                key={`${a.timestamp}-${a.ticker}-${idx}`}
+                className="flex items-center justify-between gap-2 text-[11px] font-mono bg-slate-900/70 border border-slate-800/80 rounded px-2 py-1"
+              >
+                <span className="text-slate-400 shrink-0">
+                  {new Date(a.timestamp).toLocaleTimeString("en-US", { timeZone: "America/Chicago", hour: "2-digit", minute: "2-digit", second: "2-digit" })} CT
+                </span>
+                <span className="font-bold text-white shrink-0">{a.ticker}</span>
+                <span
+                  className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${
+                    a.status === "SENT" || a.status === "TEST_SENT"
+                      ? "bg-emerald-500/20 text-emerald-300"
+                      : a.status === "SKIPPED"
+                      ? "bg-slate-800 text-slate-400"
+                      : "bg-rose-500/20 text-rose-300"
+                  }`}
+                >
+                  {a.status}
+                </span>
+                <span className="text-slate-400 truncate text-right">{a.reason}</span>
+              </div>
+            ))}
+          </div>
         </div>
       )}
     </div>

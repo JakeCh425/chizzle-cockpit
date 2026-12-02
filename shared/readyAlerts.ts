@@ -107,3 +107,57 @@ export function cockpitRank(d: { setupStatus: string; dataStatus: string }): num
 export function sortForCockpit<T extends { setupStatus: string; dataStatus: string }>(rows: T[]): T[] {
   return rows.map((r, i) => ({ r, i, k: cockpitRank(r) })).sort((a, b) => a.k - b.k || a.i - b.i).map((x) => x.r);
 }
+
+// ─── Single Source of Truth: Ready Desk & Alert Eligibility ──────────────────
+export interface ReadyDeskTradeSetup {
+  ticker: string;
+  stage: string;
+  step: number;
+  is1HCandleClosedGreen: boolean;
+  entryTouchedAt: string | null;
+  hasEarningsWithin48h: boolean;
+  livePrice: number;
+  stopLoss: number;
+  maxChasePrice: number;
+  quoteAgeSeconds: number;
+}
+
+export interface ReadyDeskMarketContext {
+  isPracticeMode: boolean;
+  isRegularTradingHours: boolean;
+  isMacroStandDown: boolean;
+  isSelectiveOverride: boolean;
+}
+
+export function isReadyDeskEligible(
+  setup: ReadyDeskTradeSetup | null | undefined,
+  ctx: ReadyDeskMarketContext
+): boolean {
+  if (!setup || ctx.isPracticeMode) return false;
+  if (!ctx.isRegularTradingHours) return false; // Mon-Fri 8:30 AM - 2:45 PM CT only
+  if (ctx.isMacroStandDown && !ctx.isSelectiveOverride) return false;
+  if (setup.hasEarningsWithin48h) return false;
+
+  // Must have completed Stage 2 (In Zone) AND closed a 1H green candle off support
+  const isStage3Ready =
+    setup.stage === "READY" &&
+    setup.step === 3 &&
+    setup.is1HCandleClosedGreen === true &&
+    setup.entryTouchedAt !== null;
+
+  // Must still be within safe execution range (not chased or stopped out)
+  const isPriceValid =
+    setup.livePrice > setup.stopLoss &&
+    setup.livePrice <= setup.maxChasePrice &&
+    setup.quoteAgeSeconds <= 60;
+
+  return isStage3Ready && isPriceValid;
+}
+
+export function buildReadyDeskDedupeKey(
+  ticker: string,
+  confirmed1HCandleTimestamp: string,
+  entryPrice: number
+): string {
+  return `${String(ticker || "").trim().toUpperCase()}_${confirmed1HCandleTimestamp}_${Number(entryPrice || 0).toFixed(2)}`;
+}

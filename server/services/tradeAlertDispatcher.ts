@@ -3,10 +3,20 @@
 //  Shared by MarketEngine (automatic READY transitions) and /api/alerts/*
 // ============================================================================
 
+import { buildReadyDeskDedupeKey } from "../../shared/readyAlerts";
+import { upsertActiveReadySetup } from "./activeReadyStore";
+
 export interface DispatchTradeAlertInput {
   ticker: string;
   stage?: string;
+  step?: number;
+  is1HCandleClosedGreen?: boolean;
+  isPracticeMode?: boolean;
   isTest?: boolean;
+  isTestAlert?: boolean;
+  entryTouchedAt?: string | null;
+  hasEarningsWithin48h?: boolean;
+  quoteAgeSeconds?: number;
   entryPrice?: number;
   stopLoss?: number;
   livePrice?: number;
@@ -28,6 +38,7 @@ export interface DispatchTradeAlertInput {
 export interface DispatchTradeAlertResult {
   ok: boolean;
   skipped: boolean;
+  reason?: string;
   dedupeKey?: string;
   telegramSent: boolean;
   telegramStatus: number | null;
@@ -38,9 +49,22 @@ export interface DispatchTradeAlertResult {
   errors?: string[];
 }
 
+export interface DispatchedAlertAuditEntry {
+  timestamp: string;
+  ticker: string;
+  status: "SENT" | "FAILED" | "SKIPPED" | "TEST_SENT";
+  reason: string;
+  dedupeKey?: string;
+}
+
 const dispatchAlertsCache = new Map<string, number>();
+let recentDispatchedAlerts: DispatchedAlertAuditEntry[] = [];
 let lastAlertSentAt: string | null = null;
 let lastError: string | null = null;
+
+function recordDispatchAudit(entry: DispatchedAlertAuditEntry) {
+  recentDispatchedAlerts = [entry, ...recentDispatchedAlerts].slice(0, 10);
+}
 
 export function getAlertDiagnosticsStatus() {
   const telegramConfigured = Boolean(process.env.TELEGRAM_BOT_TOKEN && process.env.TELEGRAM_CHAT_ID);
@@ -54,6 +78,7 @@ export function getAlertDiagnosticsStatus() {
     alertEmailTo: Boolean(process.env.ALERT_EMAIL_TO),
     lastAlertSentAt,
     lastError,
+    recentDispatchedAlerts,
   };
 }
 
@@ -61,8 +86,35 @@ export async function dispatchTradeAlert(
   input: DispatchTradeAlertInput
 ): Promise<DispatchTradeAlertResult> {
   const ticker = String(input.ticker || "SPY").trim().toUpperCase();
-  const stage = String(input.stage || "READY").trim().toUpperCase();
-  const isTest = Boolean(input.isTest);
+  const stage = String(input.stage || "").trim().toUpperCase();
+  const isTest = Boolean(input.isTest || input.isTestAlert);
+
+  if (!isTest) {
+    if (
+      stage !== "READY" ||
+      input.is1HCandleClosedGreen !== true ||
+      input.isPracticeMode === true ||
+      input.hasEarningsWithin48h === true
+    ) {
+      recordDispatchAudit({
+        timestamp: new Date().toISOString(),
+        ticker,
+        status: "SKIPPED",
+        reason: "Not eligible for Ready Desk",
+      });
+      return {
+        ok: true,
+        skipped: true,
+        reason: "Not eligible for Ready Desk",
+        telegramSent: false,
+        telegramStatus: null,
+        telegramError: null,
+        emailSent: false,
+        emailStatus: null,
+        emailError: null,
+      };
+    }
+  }
   const entryPrice = Number(input.entryPrice || 100);
   const stopLoss = Number(input.stopLoss || +(entryPrice * 0.98).toFixed(2));
   const livePrice = Number(input.livePrice || entryPrice);
@@ -87,7 +139,7 @@ export async function dispatchTradeAlert(
 
   const candleTs =
     input.confirmedCandleTimestamp || new Date().toISOString().slice(0, 13); // YYYY-MM-DDTHH
-  const dedupeKey = `${ticker}_${candleTs}_${stage}`;
+  const dedupeKey = buildReadyDeskDedupeKey(ticker, candleTs, entryPrice);
   const now = Date.now();
   const TWELVE_HOURS_MS = 12 * 60 * 60 * 1000;
 
@@ -135,7 +187,33 @@ export async function dispatchTradeAlert(
   const pct1_5R = entryPrice > 0 ? (((target1_5R - entryPrice) / entryPrice) * 100).toFixed(2) : "0.00";
   const pct2_0R = entryPrice > 0 ? (((target2_0R - entryPrice) / entryPrice) * 100).toFixed(2) : "0.00";
   const t1Shares = shares <= 1 ? shares : Math.max(1, Math.floor(shares * 0.5));
-  const frontendUrl = (process.env.FRONTEND_URL || "https://your-chizzle-url.com").replace(/\/+$/, "");
+  const frontendUrl = (process.env.FRONTEND_URL || "https://chizzle-cockpit-duyn.onrender.com").replace(/\/+$/, "");
+
+  // Write to authoritative activeReadySetups BEFORE firing Telegram/Email (100% 1-to-1 parity with UI)
+  if (!isTest) {
+    const target3_0R = Number((entryPrice + riskPerShare * 3.0).toFixed(2));
+    upsertActiveReadySetup({
+      ticker,
+      stage: "READY",
+      entryPrice,
+      stopLoss,
+      target1_5R,
+      target2_0R,
+      target3_0R,
+      confirmedAt: confirmedTime,
+      confirmedAtMs: now,
+      expiresAt: expiresAtLabel,
+      expiresAtMs: clampedExpiresMs,
+      maxChasePrice,
+      alertSent: true,
+      shares,
+      allocated,
+      dollarRisk,
+      equityRiskPct,
+      livePrice,
+      confirmedCandleTimestamp: candleTs,
+    });
+  }
 
   const orderType = livePrice > 0 && entryPrice > livePrice ? "BUY STOP-LIMIT" : "BUY LIMIT";
   const textBody = [
@@ -151,7 +229,7 @@ export async function dispatchTradeAlert(
     `📋 FIDELITY OCO:`,
     `BUY LIMIT ${shares} ${ticker} @ $${entryPrice.toFixed(2)} | OCO: Sell ${t1Shares} sh Limit @ $${target1_5R.toFixed(2)} (50%) / Sell ${shares} sh Stop @ $${stopLoss.toFixed(2)} (100%)`,
     ``,
-    `🔗 Open in Cockpit: ${frontendUrl}/?ticker=${ticker}`,
+    `🔗 Open in Cockpit: ${frontendUrl}/#/?ticker=${encodeURIComponent(ticker)}`,
   ].join("\n");
 
   let telegramSent = false;
@@ -227,6 +305,18 @@ export async function dispatchTradeAlert(
   } else if (telegramSent || emailSent) {
     lastError = null;
   }
+
+  recordDispatchAudit({
+    timestamp: new Date().toISOString(),
+    ticker,
+    status: isTest ? "TEST_SENT" : telegramSent || emailSent ? "SENT" : "FAILED",
+    reason: isTest
+      ? "Manual Test Alert"
+      : telegramSent || emailSent
+      ? `Ready Desk Promotion ($${entryPrice.toFixed(2)})`
+      : errors.join(" | ") || "Delivery failed",
+    dedupeKey,
+  });
 
   return {
     ok: true,
