@@ -3181,9 +3181,6 @@ function ActionCenterInner() {
               </span>
             )}
 
-            {/* CardThemeSwitcher */}
-            <CardThemeSwitcher />
-
             {/* Guided / Compact View Switcher */}
             <div className="flex overflow-hidden rounded-md border border-slate-700 bg-slate-800" role="group" aria-label="Card view">
               {(["guided", "compact"] as const).map((v) => (
