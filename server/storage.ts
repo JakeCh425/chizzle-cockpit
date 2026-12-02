@@ -808,7 +808,7 @@ export const storage = {
   },
 
   // tickers
-  async listTickers(): Promise<Ticker[]> { return db.select().from(tickers); },
+  async listTickers(): Promise<Ticker[]> { return db.select().from(tickers).limit(500); },
   async getTicker(id: number): Promise<Ticker | undefined> {
     const rows = await db.select().from(tickers).where(eq(tickers.id, id)).limit(1);
     return rows[0];
@@ -834,10 +834,10 @@ export const storage = {
   async listWatchlist(): Promise<WatchlistItem[]> {
     // Stable, deterministic ordering by user-controlled position, then id.
     // Excludes archived rows by default.
-    return db.select().from(watchlist).where(eq(watchlist.archived, false)).orderBy(watchlist.position, watchlist.id);
+    return db.select().from(watchlist).where(eq(watchlist.archived, false)).orderBy(watchlist.position, watchlist.id).limit(500);
   },
   async listArchivedWatchlist(): Promise<WatchlistItem[]> {
-    return db.select().from(watchlist).where(eq(watchlist.archived, true)).orderBy(desc(watchlist.id));
+    return db.select().from(watchlist).where(eq(watchlist.archived, true)).orderBy(desc(watchlist.id)).limit(200);
   },
   async updateWatchlistItem(id: number, patch: Partial<InsertWatchlistItem>): Promise<WatchlistItem | undefined> {
     await db.update(watchlist).set(patch as any).where(eq(watchlist.id, id));
@@ -982,16 +982,16 @@ export const storage = {
 
   // trades — main lists exclude archived rows.
   async listTrades(): Promise<Trade[]> {
-    return db.select().from(trades).where(eq(trades.archived, false)).orderBy(desc(trades.openedAt));
+    return db.select().from(trades).where(eq(trades.archived, false)).orderBy(desc(trades.openedAt)).limit(500);
   },
   async listOpenTrades(): Promise<Trade[]> {
-    return db.select().from(trades).where(and(eq(trades.status, "OPEN"), eq(trades.archived, false)));
+    return db.select().from(trades).where(and(eq(trades.status, "OPEN"), eq(trades.archived, false))).limit(200);
   },
   async listPendingTrades(): Promise<Trade[]> {
-    return db.select().from(trades).where(and(eq(trades.status, "PENDING"), eq(trades.archived, false))).orderBy(desc(trades.openedAt));
+    return db.select().from(trades).where(and(eq(trades.status, "PENDING"), eq(trades.archived, false))).orderBy(desc(trades.openedAt)).limit(200);
   },
   async listArchivedTrades(): Promise<Trade[]> {
-    return db.select().from(trades).where(eq(trades.archived, true)).orderBy(desc(trades.openedAt));
+    return db.select().from(trades).where(eq(trades.archived, true)).orderBy(desc(trades.openedAt)).limit(200);
   },
   // Permanently remove a single trade (archived OR not). Used by the
   // "Delete" button on the Archived Trades panel.
@@ -1033,7 +1033,7 @@ export const storage = {
   },
 
   // alerts
-  async listAlerts(): Promise<Alert[]> { return db.select().from(alerts).orderBy(desc(alerts.firedAt)); },
+  async listAlerts(): Promise<Alert[]> { return db.select().from(alerts).orderBy(desc(alerts.firedAt)).limit(200); },
   async createAlert(a: InsertAlert): Promise<Alert> {
     return (await db.insert(alerts).values(a as any).returning())[0];
   },
@@ -1050,14 +1050,14 @@ export const storage = {
 
   // journal
   async listJournal(): Promise<JournalEntry[]> {
-    return db.select().from(journalEntries).orderBy(desc(journalEntries.periodEnd));
+    return db.select().from(journalEntries).orderBy(desc(journalEntries.periodEnd)).limit(200);
   },
   async upsertJournal(j: InsertJournalEntry): Promise<JournalEntry> {
     return (await db.insert(journalEntries).values(j as any).returning())[0];
   },
 
   // LEAP
-  async listLeapPositions(): Promise<LeapPosition[]> { return db.select().from(leapPositions); },
+  async listLeapPositions(): Promise<LeapPosition[]> { return db.select().from(leapPositions).limit(200); },
   async createLeapPosition(p: InsertLeapPosition): Promise<LeapPosition> {
     return (await db.insert(leapPositions).values(p as any).returning())[0];
   },

@@ -1,7 +1,7 @@
 // Part 4 — My Trades: the single list of practice trades (ARMED → ACTIVE → CLOSED / CANCELLED) with edit, fill, close,
 // cancel and edit history. Same rows the trading card and header read. PRACTICE ONLY — no broker, no orders.
 import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMarketDataStore } from "@/lib/useMarketDataStore";
 import { ChevronDown, ChevronRight, History, Pencil } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { usePersistentState } from "@/hooks/use-persistent-state";
@@ -23,7 +23,7 @@ export function StatusBadge({ status }: { status: SwingTrade["status"] }) {
 export function MyTrades({ compact = false }: { compact?: boolean }) {
   const q = useSwingTrades();
   const summary = useTradesSummary();
-  const { data: prices } = useQuery<Record<string, { price: number }>>({ queryKey: ["/api/prices"], refetchInterval: 30_000 });
+  const prices = useMarketDataStore((s) => s.prices);
   const [showDone, setShowDone] = usePersistentState<boolean>("my-trades-show-done", false);
   const all = q.data?.trades ?? [];
   const open = all.filter((t) => t.status === "ARMED" || t.status === "ACTIVE");
@@ -41,7 +41,7 @@ export function MyTrades({ compact = false }: { compact?: boolean }) {
       <div className="text-[10px] font-mono font-bold text-signal-amber" data-testid="text-my-trades-gap">{GAP_RISK}</div>
       {q.isLoading && all.length === 0 && <div className="text-[11px] text-slate-gray">Loading practice trades…</div>}
       {!q.isLoading && open.length === 0 && <div className="text-[11px] text-slate-gray border border-dashed border-ink-line rounded-sm p-3" data-testid="text-my-trades-empty">No armed or active practice trades. Use <b>Arm Trade</b> on a Ready trading card to add one here.</div>}
-      {open.map((t) => <TradeRow key={t.id} t={t} price={prices?.[t.symbol]?.price ?? null} compact={compact} />)}
+      {open.map((t) => <TradeRow key={t.id} t={t} price={prices?.[t.symbol] ?? null} compact={compact} />)}
       {done.length > 0 && (
         <button className="flex items-center gap-1 text-[10px] uppercase tracking-wider text-slate-gray hover:text-soft-white" onClick={() => setShowDone(!showDone)} data-testid="button-toggle-done-trades">
           {showDone ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />} Closed & cancelled ({done.length})

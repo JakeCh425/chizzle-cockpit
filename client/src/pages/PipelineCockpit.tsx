@@ -12,14 +12,12 @@
 // CRITICAL: lanes are always mounted, hidden via CSS. This keeps input focus
 // stable inside TradeCheckPanel and prevents remount-loss on collapse toggles.
 
-import { Suspense, lazy, useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { Link, useLocation } from "wouter";
 import { Wrench } from "lucide-react";
 import PnLHeader from "@/components/PnLHeader";
 import TerminalErrorBoundary from "@/components/TerminalErrorBoundary";
 import RegimeV2Panel from "@/components/RegimeV2Panel";
-import ActiveSetupsPanel from "@/components/ActiveSetupsPanel";
-import ProximityWatchPanel from "@/components/ProximityWatchPanel";
 import FidelityCheatSheet from "@/components/FidelityCheatSheet";
 import MiniChartGrid from "@/components/MiniChartGrid";
 import ErrorBoundary from "@/components/ErrorBoundary";
@@ -27,10 +25,8 @@ import CollapsibleSection from "@/components/CollapsibleSection";
 import { CockpitTickerProvider } from "@/components/CockpitTickerContext";
 import DoTodayCard from "@/components/DoTodayCard";
 import SyncClock from "@/components/SyncClock";
-const SwingWorkspace = lazy(() => import("@/components/swing/SwingWorkspace"));
 import { UnifiedSwingMount } from "@/components/swing/SwingConsistency";
 import ActionCenter from "@/components/swing/ActionCenter";
-import { DEFAULT_UNIVERSE_HINT } from "@shared/swingDecision";
 import { AlertDialogHost } from "@/components/swing/PriceAlerts";
 import { TradeDialogHost } from "@/components/swing/ArmTrade";
 import { MyTrades } from "@/components/swing/MyTrades";

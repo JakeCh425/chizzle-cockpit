@@ -59,8 +59,8 @@ export function useStrategyEngine() {
       if (!res.ok) throw new Error("Failed to fetch mechanical SMA scan");
       return res.json();
     },
-    refetchInterval: 15_000,
-    staleTime: 10_000,
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
   });
 
   const results = data?.results ?? [];

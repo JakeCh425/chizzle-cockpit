@@ -8,6 +8,12 @@ import type { ConfirmedHeroTrade } from "@/hooks/useStrategyEngine";
 import { ScaleOutRLadder } from "./ScaleOutRLadder";
 import { StepByStepActionChecklist } from "./StepByStepActionChecklist";
 import MiniChartWidget from "@/components/MiniChartWidget";
+import { computeSwingPositionMath } from "@/hooks/useSwingMath";
+
+function safeNum(val: unknown, fallback = 0): number {
+  const n = Number(val);
+  return Number.isFinite(n) ? n : fallback;
+}
 
 export interface ActiveExecutionHeroCardProps {
   trade: ConfirmedHeroTrade;
@@ -32,17 +38,34 @@ export function ActiveExecutionHeroCard({
   const [isExpanded, setIsExpanded] = useState(false);
   const [isTicketExpanded, setIsTicketExpanded] = useState(false);
 
-  // Dynamic share & capital sizing: eliminate standalone/stale totalCost state variables
+  // Dynamic share & capital sizing via shared computeSwingPositionMath (Single Source of Truth)
+  const safeEntry = safeNum(trade.entryPrice, 0);
+  const safeStop = safeNum(trade.stopLoss, safeEntry > 0 ? +(safeEntry * 0.98).toFixed(2) : 0);
+  const safeRiskPerShare = Math.max(0.01, Math.abs(safeEntry - safeStop) || safeNum(trade.riskPerShare, 0.01));
+  const availableCash = safeNum(global?.availableCash, 25000);
+  const totalEquity = safeNum(global?.accountEquity, 25000);
+
+  const tradeExt = trade as ConfirmedHeroTrade & { capital?: number; target3?: number };
   const [userCashInput, setUserCashInput] = useState<number | null>(null);
-  const customCash = userCashInput ?? (trade.shares && trade.entryPrice ? Math.round(trade.shares * trade.entryPrice) : ((trade as any)?.capital || 1000));
+  const defaultCash = safeNum(trade.shares, 0) > 0 && safeEntry > 0
+    ? Math.round(safeNum(trade.shares, 0) * safeEntry)
+    : safeNum(tradeExt.capital, 1000);
+  const customCash = userCashInput ?? defaultCash;
   const setCustomCash = (val: number) => setUserCashInput(val);
 
-  const calculatedShares = trade.entryPrice && trade.entryPrice > 0
-    ? (userCashInput != null ? Math.floor(userCashInput / trade.entryPrice) : trade.shares)
-    : trade.shares;
-  const effectiveShares = calculatedShares > 0 ? calculatedShares : trade.shares;
-  const effectiveT1Shares = Math.floor(effectiveShares / 2);
-  const effectiveT2Shares = effectiveShares - effectiveT1Shares;
+  const sharedMath = computeSwingPositionMath({
+    entryPrice: safeEntry,
+    stopLoss: safeStop,
+    capital: customCash,
+    accountEquity: totalEquity,
+    availableBuyingPower: availableCash,
+    sizingMode: userCashInput != null ? "capital" : "risk_cap",
+  });
+
+  const calculatedShares = sharedMath ? sharedMath.shares : safeNum(trade.shares, 0);
+  const effectiveShares = calculatedShares > 0 ? calculatedShares : safeNum(trade.shares, 0);
+  const effectiveT1Shares = effectiveShares >= 2 ? Math.floor(effectiveShares / 2) : +(effectiveShares * 0.5).toFixed(2);
+  const effectiveT2Shares = +(effectiveShares - effectiveT1Shares).toFixed(2);
 
   useEffect(() => {
     if (bulkExpanded !== undefined && bulkExpanded !== null) {
@@ -85,35 +108,35 @@ export function ActiveExecutionHeroCard({
     return () => clearInterval(timer);
   }, []);
 
-  // Derived in render cycle: strictly tied to calculatedShares so price and shares can never desync
-  const totalPositionCost = calculatedShares * trade.entryPrice;
+  // Derived in render cycle: strictly tied to sharedMath so price and shares can never desync
+  const totalPositionCost = sharedMath ? sharedMath.actualCapitalDeployed : calculatedShares * safeEntry;
   const totalCapital = totalPositionCost;
-  const totalRisk = calculatedShares * trade.riskPerShare;
+  const totalRisk = sharedMath ? sharedMath.totalRisk : calculatedShares * safeRiskPerShare;
 
-  // Live price strictly from central market store
-  const livePrice =
+  // Live price strictly from central market store (guarded via safeNum)
+  const livePrice = safeNum(
     trade.symbol === marketStore.activeTicker && marketStore.currentPrice != null
       ? marketStore.currentPrice
-      : marketStore.prices[trade.symbol] ?? trade.currentPrice;
+      : marketStore.prices[trade.symbol] ?? trade.currentPrice,
+    safeEntry
+  );
 
   // Cash Allocation Safety Guard & Equity Percentage
-  const availableCash = global?.availableCash ?? 25000;
-  const totalEquity = global?.equity ?? 25000;
   const isCashExceeded = totalPositionCost > availableCash;
   const equityPct = totalEquity > 0 ? Math.min(100, Math.round((totalPositionCost / totalEquity) * 100)) : 0;
 
   // Strict Entry vs. Live Price Range Gating (Prevent Chasing: Max 0.75% chase tolerance)
-  const priceExtensionPercent = trade.entryPrice > 0 && livePrice > 0
-    ? Math.abs((livePrice - trade.entryPrice) / trade.entryPrice) * 100
+  const priceExtensionPercent = safeEntry > 0 && livePrice > 0
+    ? Math.abs((livePrice - safeEntry) / safeEntry) * 100
     : 0;
   const isWithinExecutionRange = priceExtensionPercent <= 0.75;
-  const diffSign = livePrice >= trade.entryPrice ? "+" : "-";
-  const extendedBadgeText = `[ ⏳ EXTENDED: ${diffSign}${priceExtensionPercent.toFixed(1)}% ABOVE ENTRY — AWAIT RETEST ]`;
+  const diffSign = livePrice >= safeEntry ? "+" : "-";
+  const extendedBadgeText = `[ ⏳ EXTENDED: ${diffSign}${safeNum(priceExtensionPercent).toFixed(1)}% ABOVE ENTRY — AWAIT RETEST ]`;
 
-  // Extended runners and planned P&L calculations
-  const t3Price = (trade as any).target3 ?? +(trade.entryPrice + 3 * trade.riskPerShare).toFixed(2);
-  const plannedLoss = +(calculatedShares * trade.riskPerShare).toFixed(2);
-  const plannedGain = +(calculatedShares * (trade.target1 - trade.entryPrice)).toFixed(2);
+  // Extended runners and planned P&L calculations (aligned with shared 1.5R / 2.0R / 3.0R math)
+  const t3Price = safeNum(tradeExt.target3, sharedMath ? sharedMath.target3_0R : +(safeEntry + 3 * safeRiskPerShare).toFixed(2));
+  const plannedLoss = +safeNum(totalRisk).toFixed(2);
+  const plannedGain = sharedMath ? sharedMath.profit1_5 : +(calculatedShares * (safeNum(trade.target1, safeEntry) - safeEntry)).toFixed(2);
 
   const copyToClipboard = async (text: string, key: string, label: string) => {
     try {

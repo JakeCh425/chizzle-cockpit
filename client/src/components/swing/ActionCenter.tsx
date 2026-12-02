@@ -26,9 +26,6 @@ import { AppearanceControls, DisclosureProvider, LiveCtx, InlineTradingCard, Sec
 import { AIExecutionEngine, formatCurrency } from "./AIExecutionEngine";
 import { StepByStepActionChecklist } from "./StepByStepActionChecklist";
 import { LockedTradeCard } from "./LockedCard";
-import { PriorityBoard } from "./SetupScore";
-import { MechanicalSMAPanel } from "./MechanicalSMAPanel";
-import { CardThemeSwitcher } from "./CardThemeSwitcher";
 import { PendingRow } from "./PendingRow";
 import { evaluateQualityTradeValidation } from "@/hooks/useQualityTradeValidation";
 import { useStrategyEngine, type ConfirmedHeroTrade } from "@/hooks/useStrategyEngine";
@@ -1587,7 +1584,14 @@ function ActionCenterInner() {
     return () => window.removeEventListener("chizzle:wake-sync", onWakeSync);
   }, [scan.refetch, setupScanner.refetch]);
   const lockedSyms = new Set(openTrades.map((t) => t.symbol));
-  const { data: prices } = useQuery<Record<string, { price: number }>>({ queryKey: ["/api/prices"], refetchInterval: 30_000, enabled: openTrades.length > 0 });
+  const livePricesMap = useMarketDataStore((s) => s.prices);
+  const prices = useMemo(() => {
+    const out: Record<string, { price: number }> = {};
+    for (const [sym, px] of Object.entries(livePricesMap || {})) {
+      if (typeof px === "number" && Number.isFinite(px) && px > 0) out[sym] = { price: px };
+    }
+    return out;
+  }, [livePricesMap]);
   const settings = useQuery<SwingSettings>({ queryKey: ["/api/swing/settings"], queryFn: () => swingGet("/api/swing/settings") });
   const { data: regimePayload } = useQuery<{
     effective?: { code: "green" | "yellow" | "red"; source?: string };
@@ -3855,10 +3859,6 @@ function ActionCenterInner() {
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 items-start">
                   <div className="flex flex-col gap-1.5 self-start w-full" />
                 </div>
-              </div>
-              <div className="hidden" aria-hidden="true">
-                <PriorityBoard rows={generalPriorityRows} settings={settings.data} onOpen={(sym) => setDlg({ symbol: sym, mode: "view" })} />
-                <CardThemeSwitcher />
               </div>
 
               {/* Ultra-compact single-line rows with Proximity Radar & Dynamic Math */}

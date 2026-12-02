@@ -290,9 +290,14 @@ let started = false;
 export function startRegimeAlertEngine() {
   if (started) return;
   started = true;
-  // First scan 60s after boot (well after warmup), then every 15 minutes.
-  setTimeout(scanOnce, 60_000);
-  setInterval(scanOnce, 15 * 60 * 1000);
+  const guardedScan = async () => {
+    const { isUSMarketOpenCT } = await import("./marketHours");
+    if (!isUSMarketOpenCT()) return;
+    await scanOnce();
+  };
+  // First scan 60s after boot (market hours only), then every 15 minutes (market hours only).
+  setTimeout(() => { void guardedScan(); }, 60_000);
+  setInterval(() => { void guardedScan(); }, 15 * 60 * 1000);
   console.log("[regime-alerts] engine started (15-min cadence, market hours only)");
 }
 

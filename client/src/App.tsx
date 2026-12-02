@@ -17,8 +17,6 @@ import SkeletonDashboardLoader from "@/components/SkeletonDashboardLoader";
 
 // Code-split heavy views so initial Cockpit load downloads minimal JS
 const WealthEngineDashboard = lazy(() => import("@/pages/WealthEngineDashboard"));
-const Cockpit = lazy(() => import("@/pages/Cockpit"));
-const LegacyPipelineArchive = lazy(() => import("@/pages/LegacyPipelineArchive"));
 const Watchlist = lazy(() => import("@/pages/Watchlist"));
 const Trades = lazy(() => import("@/pages/Trades"));
 const Journal = lazy(() => import("@/pages/Journal"));
@@ -35,14 +33,6 @@ function WealthStudioRoute() {
   return (
     <AppErrorBoundary moduleName="WealthStudio" fullPage>
       <WealthEngineDashboard />
-    </AppErrorBoundary>
-  );
-}
-
-function CockpitRoute() {
-  return (
-    <AppErrorBoundary moduleName="Cockpit" fullPage>
-      <Cockpit />
     </AppErrorBoundary>
   );
 }
@@ -93,8 +83,6 @@ function AppRouter() {
               <Route path="/pipeline" component={PipelineCockpitRoute} />
               <Route path="/engine" component={WealthStudioRoute} />
               <Route path="/dashboard" component={WealthStudioRoute} />
-              <Route path="/advanced" component={CockpitRoute} />
-              <Route path="/archive/pipeline" component={LegacyPipelineArchive} />
               <Route path="/watchlist" component={WatchlistRoute} />
               <Route path="/trades" component={TradesRoute} />
               <Route path="/trade-planner" component={TradePlanner} />

@@ -93,7 +93,8 @@ export const invalidateSwing = () =>
 export function usePlanRefresh() {
   const q = useQuery<RefreshStatus>({
     queryKey: ["/api/swing/plan-refresh"], queryFn: () => swingGet("/api/swing/plan-refresh"),
-    refetchInterval: (s) => ((s.state.data as RefreshStatus | undefined)?.running ? 5_000 : 60_000),
+    refetchInterval: (s) => ((s.state.data as RefreshStatus | undefined)?.running ? 10_000 : false),
+    refetchOnWindowFocus: false,
   });
   // A scheduled run finished on the server → pull the new snapshot into every panel once.
   const runs = useRef<number | null>(null);

@@ -194,7 +194,14 @@ export function startReadyAlerts() {
   if (timer) return;
   onReadyDecision((d, bar) => { void recordReady(d, bar); });
   onEarlyLook((d, e) => { void recordEarly(d, e); });
-  timer = setInterval(() => { void retryReadyDeliveries().catch((e) => console.error("[ready-alerts] retry", e?.message ?? e)); }, 60_000);
+  timer = setInterval(() => {
+    void (async () => {
+      if (pending.size === 0) return;
+      const { isUSMarketOpenCT } = await import("../marketHours");
+      if (!isUSMarketOpenCT()) return;
+      await retryReadyDeliveries();
+    })().catch((e) => console.error("[ready-alerts] retry", e?.message ?? e));
+  }, 60_000);
   timer.unref?.();
 }
 

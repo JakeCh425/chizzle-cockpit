@@ -232,10 +232,15 @@ let started = false;
 export function startSMA20AlertEngine() {
   if (started) return;
   started = true;
-  // First scan after 30s (avoid blocking startup), then every 15 minutes.
-  setTimeout(scanOnce, 30_000);
-  setInterval(scanOnce, 15 * 60 * 1000);
-  console.log("[sma20-alerts] engine started (15-min cadence)");
+  const guardedScan = async () => {
+    const { isUSMarketOpenCT } = await import("./marketHours");
+    if (!isUSMarketOpenCT()) return;
+    await scanOnce();
+  };
+  // First scan after 30s (market hours only), then every 15 minutes (market hours only).
+  setTimeout(() => { void guardedScan(); }, 30_000);
+  setInterval(() => { void guardedScan(); }, 15 * 60 * 1000);
+  console.log("[sma20-alerts] engine started (15-min cadence, market hours only)");
 }
 
 // Explicit trigger for tests / manual runs.

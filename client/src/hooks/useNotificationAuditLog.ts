@@ -48,8 +48,8 @@ export function useNotificationAuditLog(symbol?: string) {
       }
       return res.json();
     },
-    staleTime: 15_000,
-    refetchInterval: 30_000,
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
   });
 
   const alerts = query.data?.alerts ?? [];
