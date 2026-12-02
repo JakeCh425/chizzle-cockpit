@@ -18,6 +18,8 @@ import SkeletonDashboardLoader from "@/components/SkeletonDashboardLoader";
 // Code-split heavy views so initial Cockpit load downloads minimal JS
 const WealthEngineDashboard = lazy(() => import("@/pages/WealthEngineDashboard"));
 const Watchlist = lazy(() => import("@/pages/Watchlist"));
+const SectorRadar = lazy(() => import("@/pages/SectorRadar"));
+const Catalysts = lazy(() => import("@/pages/Catalysts"));
 const Trades = lazy(() => import("@/pages/Trades"));
 const Journal = lazy(() => import("@/pages/Journal"));
 const LeapLadder = lazy(() => import("@/pages/LeapLadder"));
@@ -84,6 +86,20 @@ function AppRouter() {
               <Route path="/engine" component={WealthStudioRoute} />
               <Route path="/dashboard" component={WealthStudioRoute} />
               <Route path="/watchlist" component={WatchlistRoute} />
+              <Route path="/sector-radar">
+                {() => (
+                  <AppErrorBoundary moduleName="SectorRadar">
+                    <SectorRadar />
+                  </AppErrorBoundary>
+                )}
+              </Route>
+              <Route path="/catalysts">
+                {() => (
+                  <AppErrorBoundary moduleName="Catalysts">
+                    <Catalysts />
+                  </AppErrorBoundary>
+                )}
+              </Route>
               <Route path="/trades" component={TradesRoute} />
               <Route path="/trade-planner" component={TradePlanner} />
               <Route path="/trade/:id" component={TradeDetail} />

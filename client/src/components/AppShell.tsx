@@ -18,7 +18,7 @@ import { regimeLabel, identityState as identityFn } from "@/lib/engine";
 import {
   Gauge, LayoutDashboard, ListChecks, History, BookText, Layers,
   BarChart3, Settings as SettingsIcon, ChevronLeft, ChevronRight,
-  FileText, Activity, ClipboardList, Beaker, X, Trash2, RefreshCw, Palette,
+  FileText, Activity, Calendar, ClipboardList, Beaker, X, Trash2, RefreshCw, Palette,
 } from "lucide-react";
 import {
   useTerminalTheme,
@@ -66,6 +66,33 @@ const NAV = [
     neonGlow: "drop-shadow-[0_0_8px_rgba(52,211,153,0.8)]",
     activeClass: "bg-emerald-500/15 text-emerald-400 border-l-4 border-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.25)]",
     hoverColor: "hover:text-emerald-300",
+  },
+  {
+    href: "/sector-radar",
+    label: "Sector Radar",
+    icon: Activity,
+    neonColor: "text-sky-400",
+    neonGlow: "drop-shadow-[0_0_8px_rgba(56,189,248,0.8)]",
+    activeClass: "bg-sky-500/15 text-sky-400 border-l-4 border-sky-400 shadow-[0_0_12px_rgba(56,189,248,0.25)]",
+    hoverColor: "hover:text-sky-300",
+  },
+  {
+    href: "/catalysts",
+    label: "Catalysts",
+    icon: Calendar,
+    neonColor: "text-amber-400",
+    neonGlow: "drop-shadow-[0_0_8px_rgba(251,191,36,0.8)]",
+    activeClass: "bg-amber-500/15 text-amber-400 border-l-4 border-amber-400 shadow-[0_0_12px_rgba(251,191,36,0.25)]",
+    hoverColor: "hover:text-amber-300",
+  },
+  {
+    href: "/analytics",
+    label: "Analytics & Sweep",
+    icon: BarChart3,
+    neonColor: "text-pink-400",
+    neonGlow: "drop-shadow-[0_0_8px_rgba(244,114,182,0.8)]",
+    activeClass: "bg-pink-500/15 text-pink-400 border-l-4 border-pink-400 shadow-[0_0_12px_rgba(244,114,182,0.25)]",
+    hoverColor: "hover:text-pink-300",
   },
   {
     href: "/settings",

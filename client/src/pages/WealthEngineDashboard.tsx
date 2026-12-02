@@ -1,5 +1,6 @@
 import { BrokerExecutionSteps } from "@/components/BrokerExecutionSteps";
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import { safeFetchJson } from "@/lib/queryClient";
 import { useFeedConnection, isMarketOpen } from "@/lib/priceFeed";
 import { useMarketDataStore, marketDataStore, globalStore } from "@/lib/useMarketDataStore";
 import { useLiveQuote } from "@/lib/useLivePrices";
@@ -425,10 +426,8 @@ export function LiveTradingChart({
       setHistoricalBuffer(null);
       setTradeLevels(null);
       const mappedInterval = tf === "4H" ? "4H" : (tf === "1D" || tf === "1W") ? "1D" : "1H";
-      const res = await fetch(`/api/candles-ohlc/${encodeURIComponent(sym)}?interval=${mappedInterval}`);
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data) && data.length > 0) {
+      const data = await safeFetchJson<any[]>(`/api/candles-ohlc/${encodeURIComponent(sym)}?interval=${mappedInterval}`, { timeoutMs: 8000 });
+      if (Array.isArray(data) && data.length > 0) {
           const ref = item?.price ?? 100;
           const intervalSec = tf === "4H" ? 14400 : (tf === "1D" || tf === "1W") ? 86400 : 3600;
           const nowSec = Math.floor(Date.now() / 1000);
@@ -457,7 +456,6 @@ export function LiveTradingChart({
             }));
             setFetchedBars(sliced);
           }
-        }
       }
     } catch (e) {
       console.warn("[LiveTradingChart] resetChartData fetch failed:", e);
@@ -1466,6 +1464,12 @@ export function LiveTradingChart({
 
       {/* Interactive Candlestick Chart Visualization */}
       <div className="flex-1 min-h-0 min-w-0 relative flex items-center justify-center p-2 overflow-hidden bg-black" style={{ backgroundColor: "#000000" }}>
+        {isResetting && (!fetchedBars || fetchedBars.length === 0) && (
+          <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-[#060913]/90 text-slate-300 font-mono text-xs gap-2 pointer-events-none">
+            <RefreshCw className="w-5 h-5 animate-spin text-cyan-400" />
+            <span>Loading {timeframe} candles for {symbol}...</span>
+          </div>
+        )}
         {/* Contextual Rule-Based Tooltip for Armed Buy Signal Marker (Hover / Click) */}
         <div
           data-testid="chart-marker-rule-tooltip"

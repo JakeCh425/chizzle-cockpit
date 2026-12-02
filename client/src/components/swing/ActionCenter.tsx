@@ -2345,8 +2345,17 @@ function ActionCenterInner() {
 
         if (!isPractice) {
           const entryPx = safeNum((s as any).projectedEntry ?? s.entryPrice, 0);
-          const stopPx = safeNum((s as any).stopLoss ?? s.structuralStop, +(entryPx * 0.98).toFixed(2));
-          const t1Px = +(entryPx + Math.max(0.01, entryPx - stopPx) * 1.5).toFixed(2);
+          const rawStopPx = safeNum((s as any).stopLoss ?? s.structuralStop, +(entryPx * 0.98).toFixed(2));
+          const validatedStopDist = Math.min(
+            entryPx * 0.045,
+            Math.max(
+              rawStopPx > 0 && rawStopPx < entryPx ? entryPx - rawStopPx : entryPx * 0.02,
+              entryPx * 0.0125,
+              safeNum((s as any).atr ?? (s as any).atr14, 0)
+            )
+          );
+          const stopPx = Number((entryPx - validatedStopDist).toFixed(2));
+          const t1Px = +(entryPx + Math.max(0.01, validatedStopDist) * 1.5).toFixed(2);
           const smaGate = evaluateSma10SetupGate({
             decision: s,
             entryPrice: entryPx,

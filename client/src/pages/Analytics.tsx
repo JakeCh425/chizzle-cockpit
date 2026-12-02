@@ -123,6 +123,40 @@ export default function Analytics() {
         <KPI label="Streaks (W/L)" value={`${metrics.longestWinStreak} / ${metrics.longestLossStreak}`} testId="kpi-streaks" />
       </div>
 
+      {/* ─── 50 / 30 / 20 Profit Sweep Tracker ─── */}
+      {(() => {
+        const realizedNet = Math.max(0, metrics.netPnl || 0);
+        const sweepCore = realizedNet * 0.5;
+        const sweepCompound = realizedNet * 0.3;
+        const sweepLeaps = realizedNet * 0.2;
+        const liveTrades = filtered.filter((t) => !(t as any).isPractice && (t as any).mode !== "practice");
+        const practiceTrades = filtered.filter((t) => (t as any).isPractice || (t as any).mode === "practice");
+        return (
+          <Panel title="50 / 30 / 20 Profit Sweep Tracker" hint="1st-of-the-month mechanical net profit allocation">
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-3 font-mono text-xs">
+              <div className="p-3 rounded-lg bg-emerald-950/30 border border-emerald-500/40">
+                <div className="text-[10px] text-emerald-300 uppercase font-bold">50% Core ETFs (VOO / SCHD)</div>
+                <div className="text-lg font-black text-white tabular-nums mt-1">{fmtUsd(sweepCore)}</div>
+              </div>
+              <div className="p-3 rounded-lg bg-cyan-950/30 border border-cyan-500/40">
+                <div className="text-[10px] text-cyan-300 uppercase font-bold">30% Trading Compounding</div>
+                <div className="text-lg font-black text-white tabular-nums mt-1">{fmtUsd(sweepCompound)}</div>
+              </div>
+              <div className="p-3 rounded-lg bg-violet-950/30 border border-violet-500/40">
+                <div className="text-[10px] text-violet-300 uppercase font-bold">20% LEAPs Allocation</div>
+                <div className="text-lg font-black text-white tabular-nums mt-1">{fmtUsd(sweepLeaps)}</div>
+              </div>
+              <div className="p-3 rounded-lg bg-slate-900/70 border border-slate-800">
+                <div className="text-[10px] text-slate-400 uppercase font-bold">Practice vs. Live Split</div>
+                <div className="text-sm font-bold text-slate-200 tabular-nums mt-1">
+                  {liveTrades.length} Live / {practiceTrades.length} Practice
+                </div>
+              </div>
+            </div>
+          </Panel>
+        );
+      })()}
+
       {/* ─── Equity + drawdown curve ─── */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <Panel title="Cumulative Net P&L · Drawdown" hint={curve.length ? `${curve.length} points` : ""}>

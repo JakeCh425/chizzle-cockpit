@@ -203,8 +203,9 @@ export const PendingRow = React.memo(function PendingRow({
         accountEquity,
         riskPct: activeRiskPct,
         sizingMode,
+        atr14: Number((d as any).atr ?? (d as any).atr14 ?? 0),
       }),
-    [numericCapital, entryPrice, setup.stopLoss, useFractional, accountEquity, activeRiskPct, sizingMode]
+    [numericCapital, entryPrice, setup.stopLoss, useFractional, accountEquity, activeRiskPct, sizingMode, d]
   );
 
   const riskBadgeColor =
@@ -243,30 +244,57 @@ export const PendingRow = React.memo(function PendingRow({
   }
 
   const isCloseToEntry = proximity <= 1.5;
+  const isExtendedPastT1 = Boolean(effectivePrice > 0 && math.target1_5R > 0 && effectivePrice >= math.target1_5R);
   const proximityBarPct = isBlockedStage ? Math.max(10, Math.min(100, 100 - proximity * 10)) : proxTheme.barWidthPct;
   const cardBorderClass = isBlockedStage ? stageTheme.cardGlowClass : proxTheme.leftBorder;
-  const isPreClosePulse = !isBlockedStage && proxTheme.tier === "IN_ZONE" && countdown.totalSeconds <= 300;
+  const isPreClosePulse = !isBlockedStage && !isExtendedPastT1 && proxTheme.tier === "IN_ZONE" && countdown.totalSeconds <= 300;
+  const touchedAtLabel =
+    setupTimestamps?.entryTouchedAt && setupTimestamps.entryTouchedAt !== "IN ZONE"
+      ? setupTimestamps.entryTouchedAt
+      : new Date().toLocaleTimeString("en-US", { timeZone: "America/Chicago", hour: "2-digit", minute: "2-digit", hour12: true }) + " CT";
+
   const activeBadgeClass = isBlockedStage
     ? stageTheme.badgeClass
+    : isExtendedPastT1
+    ? "bg-slate-800/90 text-amber-300 border border-amber-500/50 font-bold"
     : isPreClosePulse
     ? "animate-pulse border border-amber-400 text-amber-200 bg-amber-500/20 font-bold"
     : proxTheme.badgeClass;
   const activeBadgeLabel = isBlockedStage
     ? stageTheme.label
+    : isExtendedPastT1
+    ? "EXTENDED / MISSED"
     : proxTheme.tier === "IN_ZONE"
-    ? `🔥 HIT ENTRY @ ${setupTimestamps?.entryTouchedAt ?? "IN ZONE"} • AWAITING 1H CLOSE (${countdown.formatted})`
+    ? `🔥 HIT ENTRY @ ${touchedAtLabel} • AWAITING 1H CLOSE (${countdown.formatted})`
     : proxTheme.label;
+
+  const activeLifecycleStep = stage === "READY" ? 3 : !isBlockedStage && !isExtendedPastT1 && proxTheme.tier === "IN_ZONE" ? 2 : 1;
 
   return (
     <div
       key={d.symbol}
       onClick={() => onSelectTicker(d.symbol)}
-      className={`grid grid-cols-1 lg:grid-cols-[240px_minmax(280px,1.8fr)_auto] gap-5 items-center p-5 bg-[#0B101D] border ${cardBorderClass} opacity-95 hover:opacity-100 transition-all rounded-xl cursor-pointer shadow-md ${
+      className={`grid grid-cols-1 lg:grid-cols-[240px_1fr] gap-4 items-center p-5 bg-[#0B101D] border ${cardBorderClass} opacity-95 hover:opacity-100 transition-all rounded-xl cursor-pointer shadow-md ${
         selectedTicker === d.symbol ? "ring-1 ring-cyan-400/70 opacity-100" : ""
       }`}
       data-testid={`waiting-row-${d.symbol}`}
     >
       <motion.div key={d.symbol} initial={{ opacity: 0, y: 10 }} className="sr-only" />
+
+      {/* 3-Step Visual Progress Stepper */}
+      <div className="col-span-full flex flex-wrap items-center gap-2 pb-2 border-b border-slate-800/80 text-[11px] font-mono">
+        <span className={`px-2 py-0.5 rounded border ${activeLifecycleStep === 1 ? "bg-cyan-500/20 border-cyan-400 text-cyan-200 font-bold" : "bg-slate-900 border-slate-800 text-slate-400"}`}>
+          [ 1. Approaching ]
+        </span>
+        <span className="text-slate-600">➔</span>
+        <span className={`px-2 py-0.5 rounded border ${activeLifecycleStep === 2 ? "bg-amber-500/20 border-amber-400 text-amber-200 font-bold" : "bg-slate-900 border-slate-800 text-slate-400"}`}>
+          [ 2. In Zone (1H Timer) ]
+        </span>
+        <span className="text-slate-600">➔</span>
+        <span className={`px-2 py-0.5 rounded border ${activeLifecycleStep === 3 ? "bg-emerald-500/20 border-emerald-400 text-emerald-200 font-bold" : "bg-slate-900 border-slate-800 text-slate-400"}`}>
+          [ 3. Ready / Print Fidelity Ticket ]
+        </span>
+      </div>
 
       {/* Left Zone: Asset & 4-Tier Proximity Color-Shift Engine */}
       <div className="flex flex-col gap-2.5 min-w-0" style={cardTypo.fontStyle}>
@@ -548,106 +576,111 @@ export const PendingRow = React.memo(function PendingRow({
         })()}
       </div>
 
-      {/* Col 6: AI Insights Action & Practice Simulator Trigger & Pass */}
-      <div className="flex flex-col items-end gap-2 shrink-0">
-        <div className="flex items-center gap-2 justify-end">
-          {/* Pass / Move to Watchlist Button */}
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onPassSetup?.(setup.ticker || d.symbol);
-            }}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-700 bg-slate-900/90 hover:bg-slate-800 text-slate-400 hover:text-slate-200 transition-colors text-xs font-mono font-medium cursor-pointer shadow-sm shrink-0"
-            data-testid={`button-pass-setup-${d.symbol}`}
-            title={`Pass on ${d.symbol} and move to Passed Watchlist`}
-          >
-            <span>[ ⨯ Pass & Watch ]</span>
-          </button>
-
-          {/* Clean Hover Tooltip (Lucide Info Icon) */}
-          <div
-            className="relative group/tip bg-slate-900 border border-slate-700 text-slate-300 text-xs font-mono px-3 py-1.5 rounded-lg flex items-center gap-2 cursor-pointer shadow-sm hover:border-cyan-500/50"
-            data-testid={`badge-waiting-ai-tip-${d.symbol}`}
-            title={aiTip}
-          >
-            <Info className="w-4 h-4 text-cyan-400 shrink-0" />
-            <span className="text-slate-400 font-semibold text-xs hidden xl:inline">AI Analysis</span>
-
-            {/* Sleek Tooltip Popover on Hover */}
-            <div className="absolute bottom-full right-0 mb-2 hidden group-hover/tip:flex flex-col gap-1.5 z-40 w-80 p-3 rounded-xl bg-slate-950 border border-slate-700 shadow-2xl text-xs text-slate-200 pointer-events-none">
-              <div className="font-bold text-white flex items-center gap-1.5">
-                <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
-                <span>AI Quantitative Diagnosis</span>
-              </div>
-              <div className="text-slate-300">{aiTip}</div>
-              <div className="pt-1 border-t border-slate-800 text-[11px] text-slate-400">
-                {isHardBlock ? (
-                  <span>[ 🔒 Trend Below Support • Stand Down ]</span>
-                ) : isExtended ? (
-                  <span>
-                    [ ⏳ Too High — Wait for Pullback to ${targetSma.toFixed(2)} ]
-                  </span>
-                ) : (
-                  <span>[ 🎯 Near Buy Zone (${targetSma.toFixed(2)}) • Waiting for Confirmation ]</span>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 justify-end">
-          {/* 1-Click Jump to Master 1H Chart in Wealth Studio */}
-          {onView1HChart && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onView1HChart(d.symbol);
-              }}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 hover:text-cyan-200 transition-colors text-xs font-mono font-bold cursor-pointer shadow-sm shrink-0"
-              data-testid={`button-view-1h-chart-${d.symbol}`}
-              title={`Open ${d.symbol} on 1H timeframe in Wealth Studio`}
-            >
-              <span>[ 📈 View 1H Chart ]</span>
-            </button>
-          )}
-
-          {/* Beginner Practice Simulator Drill Trigger */}
-          {isPractice && onStartPracticeDrill && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onStartPracticeDrill(d, effectivePrice);
-              }}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#FFB800] bg-amber-500/20 text-[#FFB800] hover:bg-amber-500/30 transition-all text-xs font-mono font-bold tracking-wider uppercase cursor-pointer shadow-sm shrink-0"
-              data-testid={`button-practice-drill-${d.symbol}`}
-              title={`Simulate 1H Green Candle bounce confirmation for ${d.symbol} in Practice Sandbox`}
-            >
-              <Zap className="w-3.5 h-3.5 fill-[#FFB800] text-[#FFB800]" />
-              <span>[ 🎮 Run Practice Drill ]</span>
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Explicit "Current Status -> Next Action" Flow Strip */}
+      {/* Bottom Action Bar + "Current Status -> Next Action" Flow Strip (Zero Right-Edge Clipping) */}
       <div
-        className="col-span-full bg-slate-900/90 border border-slate-800 rounded-md px-3 py-2 text-xs font-mono flex flex-wrap items-center justify-between gap-2"
+        className="col-span-full bg-slate-900/90 border border-slate-800 rounded-md px-3 py-2.5 text-xs font-mono flex flex-col gap-2.5"
         data-testid={`status-next-action-strip-${d.symbol}`}
       >
-        <span className="text-slate-300 tabular-nums">
-          <strong className="text-cyan-300 uppercase">Current Status:</strong>{" "}
-          Price ({formatCurrency(effectivePrice)}) is{" "}
-          {proximity < 100 ? `${proximity.toFixed(1)}%` : "—"} {effectivePrice >= math.entryPrice ? "above" : "below"} 20-SMA support (${math.entryPrice.toFixed(2)})
-        </span>
-        <span className="text-amber-300 tabular-nums">
-          <strong className="uppercase">Next Step:</strong>{" "}
-          {proximity <= 0.6
-            ? `Hold support $${math.entryPrice.toFixed(2)} + wait for 1H green candle close ➔ Auto-moves to Ready to Trade`
-            : `Wait for pullback to $${math.entryPrice.toFixed(2)} + 1H green candle close ➔ Auto-moves to Ready to Trade`}
-        </span>
+        <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+          <span className="text-slate-300 tabular-nums">
+            <strong className="text-cyan-300 uppercase">Current Status:</strong>{" "}
+            Price ({formatCurrency(effectivePrice)}) is{" "}
+            {proximity < 100 ? `${proximity.toFixed(1)}%` : "—"} {effectivePrice >= math.entryPrice ? "above" : "below"} 20-SMA support (${math.entryPrice.toFixed(2)})
+          </span>
+          <span className="text-amber-300 tabular-nums">
+            <strong className="uppercase">Next Step:</strong>{" "}
+            {isExtendedPastT1
+              ? `Extended past Target 1 ($${math.target1_5R.toFixed(2)}) — wait for fresh pullback`
+              : proximity <= 0.6
+              ? `Hold support $${math.entryPrice.toFixed(2)} + wait for 1H green candle close ➔ Auto-moves to Ready to Trade`
+              : effectivePrice < math.entryPrice
+              ? `Wait for reclaim above $${math.entryPrice.toFixed(2)} + 1H green candle close ➔ Auto-moves to Ready to Trade`
+              : `Wait for pullback to $${math.entryPrice.toFixed(2)} + 1H green candle close ➔ Auto-moves to Ready to Trade`}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 w-full pt-2 border-t border-slate-800/80">
+          <div className="flex flex-wrap items-center gap-2">
+            {/* 1-Click Jump to Master 1H Chart in Wealth Studio */}
+            {onView1HChart && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onView1HChart(d.symbol);
+                }}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 hover:text-cyan-200 transition-colors text-xs font-mono font-bold cursor-pointer shadow-sm shrink-0"
+                data-testid={`button-view-1h-chart-${d.symbol}`}
+                title={`Open ${d.symbol} on 1H timeframe in Wealth Studio`}
+              >
+                <span>[ 📈 View 1H Chart ]</span>
+              </button>
+            )}
+
+            {/* Clean Hover Tooltip (Lucide Info Icon) */}
+            <div
+              className="relative group/tip bg-slate-900 border border-slate-700 text-slate-300 text-xs font-mono px-3 py-1.5 rounded-lg flex items-center gap-2 cursor-pointer shadow-sm hover:border-cyan-500/50"
+              data-testid={`badge-waiting-ai-tip-${d.symbol}`}
+              title={aiTip}
+            >
+              <Info className="w-4 h-4 text-cyan-400 shrink-0" />
+              <span className="text-slate-400 font-semibold text-xs">AI Analysis</span>
+
+              {/* Sleek Tooltip Popover on Hover */}
+              <div className="absolute bottom-full left-0 mb-2 hidden group-hover/tip:flex flex-col gap-1.5 z-40 w-80 p-3 rounded-xl bg-slate-950 border border-slate-700 shadow-2xl text-xs text-slate-200 pointer-events-none">
+                <div className="font-bold text-white flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
+                  <span>AI Quantitative Diagnosis</span>
+                </div>
+                <div className="text-slate-300">{aiTip}</div>
+                <div className="pt-1 border-t border-slate-800 text-[11px] text-slate-400">
+                  {isHardBlock ? (
+                    <span>[ 🔒 Trend Below Support • Stand Down ]</span>
+                  ) : isExtended ? (
+                    <span>
+                      [ ⏳ Too High — Wait for Pullback to ${targetSma.toFixed(2)} ]
+                    </span>
+                  ) : (
+                    <span>[ 🎯 Near Buy Zone (${targetSma.toFixed(2)}) • Waiting for Confirmation ]</span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Pass / Move to Watchlist Button */}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onPassSetup?.(setup.ticker || d.symbol);
+              }}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-700 bg-slate-900/90 hover:bg-slate-800 text-slate-400 hover:text-slate-200 transition-colors text-xs font-mono font-medium cursor-pointer shadow-sm shrink-0"
+              data-testid={`button-pass-setup-${d.symbol}`}
+              title={`Pass on ${d.symbol} and move to Passed Watchlist`}
+            >
+              <span>[ ⨯ Pass & Watch ]</span>
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Beginner Practice Simulator Drill Trigger */}
+            {isPractice && onStartPracticeDrill && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onStartPracticeDrill(d, effectivePrice);
+                }}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#FFB800] bg-amber-500/20 text-[#FFB800] hover:bg-amber-500/30 transition-all text-xs font-mono font-bold tracking-wider uppercase cursor-pointer shadow-sm shrink-0"
+                data-testid={`button-practice-drill-${d.symbol}`}
+                title={`Simulate 1H Green Candle bounce confirmation for ${d.symbol} in Practice Sandbox`}
+              >
+                <Zap className="w-3.5 h-3.5 fill-[#FFB800] text-[#FFB800]" />
+                <span>[ 🎮 Run Practice Drill ]</span>
+              </button>
+            )}
+          </div>
+        </div>
       </div>
 
       {/* Hidden compatibility markers for test suites */}

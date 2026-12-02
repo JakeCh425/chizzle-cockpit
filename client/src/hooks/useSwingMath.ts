@@ -569,6 +569,7 @@ export function computeSwingPositionMath(params: {
   availableBuyingPower?: number;
   riskPct?: number;
   sizingMode?: SizingMode;
+  atr14?: number;
 }): SwingPositionMath | null {
   const {
     entryPrice,
@@ -579,11 +580,17 @@ export function computeSwingPositionMath(params: {
     availableBuyingPower,
     riskPct = 0.01,
     sizingMode = "risk_cap",
+    atr14 = 0,
   } = params;
   if (!entryPrice || entryPrice <= 0) return null;
 
-  const safeStop = stopLoss > 0 && stopLoss < entryPrice ? stopLoss : +(entryPrice * 0.98).toFixed(2);
-  const riskPerShare = Math.max(0.01, entryPrice - safeStop);
+  // Minimum Swing Stop Floor: at least 1.25% or 1.0x ATR below entry, capped at 4.5% max
+  const structuralStopDist =
+    stopLoss > 0 && stopLoss < entryPrice ? entryPrice - stopLoss : entryPrice * 0.02;
+  const minStopDist = Math.max(structuralStopDist, entryPrice * 0.0125, (atr14 || 0) * 1.0);
+  const validatedStopDist = Math.min(entryPrice * 0.045, minStopDist);
+  const safeStop = Number((entryPrice - validatedStopDist).toFixed(2));
+  const riskPerShare = Math.max(0.01, +(entryPrice - safeStop).toFixed(4));
   const safeCapital = Math.max(0, capital || 0);
   const isFractional = fractional !== undefined ? fractional : safeCapital < entryPrice;
   const safeEquity = accountEquity && accountEquity > 0 ? accountEquity : 1614.95;

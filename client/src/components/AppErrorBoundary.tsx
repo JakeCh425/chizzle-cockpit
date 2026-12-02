@@ -82,6 +82,19 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
 
             <button
               type="button"
+              onClick={() => {
+                if (typeof window !== "undefined") {
+                  window.location.hash = "#/";
+                }
+                this.setState({ error: null });
+              }}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors"
+            >
+              <span>[ ← Return to Cockpit ]</span>
+            </button>
+
+            <button
+              type="button"
               onClick={this.handleClearCacheAndReload}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/50 text-rose-300 text-xs font-bold uppercase tracking-wider cursor-pointer transition-colors"
             >
