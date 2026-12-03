@@ -158,10 +158,15 @@ export const PendingRow = React.memo(function PendingRow({
   const [countdown, setCountdown] = useState(() => get1HCandleCountdown());
 
   useEffect(() => {
-    if (proxTheme.tier !== "IN_ZONE") return;
-    setCountdown(get1HCandleCountdown());
+    const initial = get1HCandleCountdown();
+    setCountdown(initial);
+    if (proxTheme.tier !== "IN_ZONE" || !initial.isMarketOpen) return;
     const timer = setInterval(() => {
-      setCountdown(get1HCandleCountdown());
+      const next = get1HCandleCountdown();
+      setCountdown(next);
+      if (!next.isMarketOpen) {
+        clearInterval(timer);
+      }
     }, 1000);
     return () => clearInterval(timer);
   }, [proxTheme.tier]);
@@ -247,7 +252,18 @@ export const PendingRow = React.memo(function PendingRow({
   const isExtendedPastT1 = Boolean(effectivePrice > 0 && math.target1_5R > 0 && effectivePrice >= math.target1_5R);
   const proximityBarPct = isBlockedStage ? Math.max(10, Math.min(100, 100 - proximity * 10)) : proxTheme.barWidthPct;
   const cardBorderClass = isBlockedStage ? stageTheme.cardGlowClass : proxTheme.leftBorder;
-  const isPreClosePulse = !isBlockedStage && !isExtendedPastT1 && proxTheme.tier === "IN_ZONE" && countdown.totalSeconds <= 300;
+  const isPreClosePulse =
+    !isBlockedStage &&
+    !isExtendedPastT1 &&
+    proxTheme.tier === "IN_ZONE" &&
+    countdown.isMarketOpen &&
+    countdown.totalSeconds <= 300;
+  const last1HClosedRed = Boolean(
+    !hasClosed1HReversal &&
+      ((d as any).last1HGreen === false ||
+        (Number((d as any).last1HOpen ?? 0) > 0 &&
+          Number((d as any).last1HClose ?? 0) < Number((d as any).last1HOpen ?? 0)))
+  );
   const touchedAtLabel =
     setupTimestamps?.entryTouchedAt && setupTimestamps.entryTouchedAt !== "IN ZONE"
       ? setupTimestamps.entryTouchedAt
@@ -257,6 +273,8 @@ export const PendingRow = React.memo(function PendingRow({
     ? stageTheme.badgeClass
     : isExtendedPastT1
     ? "bg-slate-800/90 text-amber-300 border border-amber-500/50 font-bold"
+    : proxTheme.tier === "IN_ZONE" && !countdown.isMarketOpen
+    ? "bg-slate-800/90 text-slate-300 border border-slate-700 font-bold"
     : isPreClosePulse
     ? "animate-pulse border border-amber-400 text-amber-200 bg-amber-500/20 font-bold"
     : proxTheme.badgeClass;
@@ -264,6 +282,8 @@ export const PendingRow = React.memo(function PendingRow({
     ? stageTheme.label
     : isExtendedPastT1
     ? "EXTENDED / MISSED"
+    : proxTheme.tier === "IN_ZONE" && !countdown.isMarketOpen
+    ? "🌙 MARKET CLOSED • RESUMES NEXT SESSION (8:30 AM CT)"
     : proxTheme.tier === "IN_ZONE"
     ? `🔥 HIT ENTRY @ ${touchedAtLabel} • AWAITING 1H CLOSE (${countdown.formatted})`
     : proxTheme.label;
@@ -335,6 +355,13 @@ export const PendingRow = React.memo(function PendingRow({
           >
             <span>{activeBadgeLabel}</span>
           </div>
+          {proxTheme.tier === "IN_ZONE" && countdown.isMarketOpen && !hasClosed1HReversal && (
+            <div className="text-[11px] font-mono text-amber-300/90">
+              {last1HClosedRed
+                ? `Last 1H closed red — awaiting green 1H bounce (next check in ${countdown.minutes}m ${String(countdown.seconds).padStart(2, "0")}s)`
+                : `Awaiting green 1H candle close (next check in ${countdown.minutes}m ${String(countdown.seconds).padStart(2, "0")}s)`}
+            </div>
+          )}
           {isCloseToEntry && (
             <span
               className="inline-flex px-2 py-0.5 rounded bg-amber-400/20 border border-amber-400/70 text-[10px] font-mono font-black text-amber-300 uppercase tracking-wider"

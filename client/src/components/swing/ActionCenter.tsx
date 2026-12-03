@@ -39,6 +39,7 @@ import {
   tradeSetupStore,
   evaluateReadyCardLifecycle,
   getMarketCyclePhase,
+  get1HCandleCountdown,
 } from "@/lib/useTradeSetupStore";
 import { triggerGlobalHardRefresh } from "@/lib/wakeRefresh";
 import { useAccountSnapshot } from "./FundingPanel";
@@ -1606,6 +1607,38 @@ function ActionCenterInner() {
       document.removeEventListener("visibilitychange", onVisChange);
     };
   }, [serverReadyQ.refetch, scan.refetch, setupScanner.refetch]);
+
+  // Auto-evaluate 5000ms after each regular-session 1H candle close (9:30..14:30, 15:00 CT)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let prevCloseKey: string | null = null;
+    let postCloseTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const checkCloseRollover = () => {
+      const cd = get1HCandleCountdown();
+      if (!cd.isMarketOpen) {
+        prevCloseKey = null;
+        return;
+      }
+      if (prevCloseKey !== null && prevCloseKey !== cd.currentCloseKey) {
+        if (postCloseTimer) clearTimeout(postCloseTimer);
+        postCloseTimer = setTimeout(() => {
+          postCloseTimer = null;
+          void scan.refetch?.();
+          void serverReadyQ.refetch();
+          window.dispatchEvent(new Event("chizzle:wake-sync"));
+        }, 5000);
+      }
+      prevCloseKey = cd.currentCloseKey;
+    };
+
+    checkCloseRollover();
+    const tick = setInterval(checkCloseRollover, 1000);
+    return () => {
+      clearInterval(tick);
+      if (postCloseTimer) clearTimeout(postCloseTimer);
+    };
+  }, [scan.refetch, serverReadyQ.refetch]);
   const lockedSyms = new Set(openTrades.map((t) => t.symbol));
   const livePricesMap = useMarketDataStore((s) => s.prices);
   const prices = useMemo(() => {

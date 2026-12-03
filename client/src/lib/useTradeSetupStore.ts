@@ -185,22 +185,83 @@ export function getMarketCyclePhase(isOpenNow: boolean, now: Date = new Date()):
   return "AFTER_HOURS";
 }
 
+const RTH_1H_CLOSES_CT_SEC = [
+  9 * 3600 + 30 * 60,  // 9:30 AM CT
+  10 * 3600 + 30 * 60, // 10:30 AM CT
+  11 * 3600 + 30 * 60, // 11:30 AM CT
+  12 * 3600 + 30 * 60, // 12:30 PM CT
+  13 * 3600 + 30 * 60, // 1:30 PM CT
+  14 * 3600 + 30 * 60, // 2:30 PM CT
+  15 * 3600,           // 3:00 PM CT (final 30m bar)
+];
+
 export function get1HCandleCountdown(now: Date = new Date()): {
   minutes: number;
   seconds: number;
   totalSeconds: number;
+  isMarketOpen: boolean;
+  currentCloseKey: string;
   formatted: string;
 } {
-  const secsIntoHour = now.getMinutes() * 60 + now.getSeconds();
-  const remaining = Math.max(0, 3600 - secsIntoHour);
-  const minutes = Math.floor(remaining / 60);
-  const seconds = remaining % 60;
-  return {
-    minutes,
-    seconds,
-    totalSeconds: remaining,
-    formatted: `${minutes}m ${String(seconds).padStart(2, "0")}s left`,
-  };
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/Chicago",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      weekday: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false,
+    }).formatToParts(now);
+    const get = (type: string) => parts.find((p) => p.type === type)?.value || "";
+    const weekday = get("weekday");
+    const hour = Number(get("hour")) % 24;
+    const minute = Number(get("minute"));
+    const second = Number(get("second"));
+    const totalSecCT = hour * 3600 + minute * 60 + second;
+    const isMarketOpen =
+      weekday !== "Sat" &&
+      weekday !== "Sun" &&
+      totalSecCT >= 8 * 3600 + 30 * 60 &&
+      totalSecCT < 15 * 3600;
+
+    if (!isMarketOpen) {
+      return {
+        minutes: 0,
+        seconds: 0,
+        totalSeconds: 0,
+        isMarketOpen: false,
+        currentCloseKey: "CLOSED",
+        formatted: "MARKET CLOSED",
+      };
+    }
+
+    const nextCloseSec =
+      RTH_1H_CLOSES_CT_SEC.find((c) => c > totalSecCT) ?? 15 * 3600;
+    const remaining = Math.max(0, nextCloseSec - totalSecCT);
+    const minutes = Math.floor(remaining / 60);
+    const seconds = remaining % 60;
+    const ymd = `${get("year")}-${get("month")}-${get("day")}`;
+    return {
+      minutes,
+      seconds,
+      totalSeconds: remaining,
+      isMarketOpen: true,
+      currentCloseKey: `${ymd}-${nextCloseSec}`,
+      formatted: `${minutes}m ${String(seconds).padStart(2, "0")}s left`,
+    };
+  } catch {
+    return {
+      minutes: 0,
+      seconds: 0,
+      totalSeconds: 0,
+      isMarketOpen: false,
+      currentCloseKey: "CLOSED",
+      formatted: "MARKET CLOSED",
+    };
+  }
 }
 
 export interface TradeSetupStoreState {
