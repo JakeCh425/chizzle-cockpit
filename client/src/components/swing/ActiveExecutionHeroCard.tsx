@@ -9,6 +9,7 @@ import { ScaleOutRLadder } from "./ScaleOutRLadder";
 import { StepByStepActionChecklist } from "./StepByStepActionChecklist";
 import MiniChartWidget from "@/components/MiniChartWidget";
 import { computeSwingPositionMath } from "@/hooks/useSwingMath";
+import { buildExecutionPayload } from "@shared/readyAlerts";
 
 function safeNum(val: unknown, fallback = 0): number {
   const n = Number(val);
@@ -165,28 +166,28 @@ export function ActiveExecutionHeroCard({
       });
       return;
     }
+    const exec = buildExecutionPayload(
+      {
+        ticker: trade.symbol,
+        entryPrice: safeEntry,
+        stopLoss: safeStop,
+        shares: effectiveShares,
+        allocated: totalPositionCost,
+        dollarRisk: plannedLoss,
+        equityRiskPct: equityPct,
+        t1: safeNum(trade.target1, sharedMath?.target1_5R ?? safeEntry),
+        t2: safeNum(trade.target2, sharedMath?.target2_0R ?? safeEntry),
+        t3: t3Price,
+      },
+      livePrice
+    );
     const fullTicket = [
-      `FIDELITY ORDER TICKET: ${trade.symbol}`,
-      `STEP 1 - BUY LIMIT ENTRY:`,
-      `• Action: BUY`,
-      `• Quantity: ${effectiveShares} shares`,
-      `• Order Type: LIMIT`,
-      `• Limit Price: $${trade.entryPrice.toFixed(2)}`,
-      `• Time in Force: DAY`,
-      ``,
-      `STEP 2 - CONDITIONAL BRACKET (OCO):`,
-      `[Leg 1 - Profit Target]:`,
-      `• Action: SELL`,
-      `• Quantity: ${effectiveT1Shares} shares (50% scale)`,
-      `• Order Type: LIMIT`,
-      `• Limit Price: $${trade.target1.toFixed(2)}`,
-      `• Time in Force: GTC (Good 'Til Canceled)`,
-      `[Leg 2 - Stop Loss Protection]:`,
-      `• Action: SELL`,
-      `• Quantity: ${effectiveShares} shares (Full position)`,
-      `• Order Type: STOP`,
-      `• Stop Price: $${trade.stopLoss.toFixed(2)}`,
-      `• Time in Force: GTC`,
+      `FIDELITY ORDER TICKET: ${exec.ticker} (${exec.orderType})`,
+      `STEP 1 - ${exec.orderLine} • ${exec.shares} shares • DAY`,
+      `STEP 2 - FIDELITY OCO: ${exec.fidelityOcoLine}`,
+      `Target 1 (1.5R): $${exec.t1.toFixed(2)} (+$${exec.profit1.toFixed(2)} / +${exec.pct1}%)`,
+      `Target 2 (2.0R): $${exec.t2.toFixed(2)} (+$${exec.profit2.toFixed(2)} / +${exec.pct2}%)`,
+      `Target 3 (3.0R): $${exec.t3.toFixed(2)} (+$${exec.profit3.toFixed(2)} / +${exec.pct3}%)`,
     ].join("\n");
     copyToClipboard(fullTicket, "full-ticket", "Complete Fidelity Preset");
   };
@@ -409,14 +410,14 @@ export function ActiveExecutionHeroCard({
               type="button"
               onClick={copyCompleteFidelityTicket}
               disabled={!isWithinExecutionRange}
-              className={`bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold px-4 py-2 rounded-lg text-xs font-mono flex items-center gap-1.5 shadow-sm active:scale-95 cursor-pointer transition-all ${
+              className={`bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold px-4 py-2 rounded-lg text-xs font-mono whitespace-nowrap flex items-center gap-1.5 shadow-sm active:scale-95 cursor-pointer transition-all ${
                 !isWithinExecutionRange ? "opacity-40 cursor-not-allowed" : ""
               }`}
               data-testid={`button-copy-fidelity-ticket-${trade.symbol}`}
               title={!isWithinExecutionRange ? `Trade extended (${priceExtensionPercent.toFixed(1)}%). Await retest.` : "Copy formatted bracket order directly to clipboard"}
             >
               <Zap className="h-3.5 w-3.5 fill-current text-slate-950" />
-              <span>{copiedKey === "full-ticket" ? "[ ✓ Copied! ]" : "[ ⚡ Copy Fidelity Ticket ]"}</span>
+              <span>{copiedKey === "full-ticket" ? "[ ✓ Copied! ]" : "[ 📋 Copy Ticket ]"}</span>
             </button>
 
             {/* Secondary: [ 📋 Log Trade ] */}
@@ -424,7 +425,7 @@ export function ActiveExecutionHeroCard({
               type="button"
               onClick={handleAction}
               disabled={isExecuting || isCashExceeded || !isWithinExecutionRange /* disabled={isExecuting || isCashExceeded} */}
-              className={`px-4 py-2 rounded-lg text-xs font-mono font-bold flex items-center gap-1.5 active:scale-95 cursor-pointer shadow-sm transition-all ${
+              className={`px-4 py-2 rounded-lg text-xs font-mono font-bold whitespace-nowrap flex items-center gap-1.5 active:scale-95 cursor-pointer shadow-sm transition-all ${
                 isCashExceeded || !isWithinExecutionRange
                   ? "bg-slate-800 text-slate-500 border border-slate-700 cursor-not-allowed opacity-50"
                   : isPractice
@@ -443,7 +444,17 @@ export function ActiveExecutionHeroCard({
               }
             >
               <Check className="h-3.5 w-3.5 stroke-[3]" />
-              <span>{isExecuting ? "Executing..." : isPractice ? "[ 📋 Log Practice Trade ]" : "[ 📋 Log Trade ]"}</span>
+              <span>{isExecuting ? "Executing..." : isPractice ? "[ ✓ Log Practice ]" : "[ ✓ Log Trade ]"}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsExpanded((prev) => !prev)}
+              className="bg-slate-800 hover:bg-slate-700 text-slate-200 px-3 py-2 rounded-lg text-xs font-mono font-bold whitespace-nowrap cursor-pointer transition-colors flex items-center gap-1"
+              data-testid={`button-hero-details-${trade.symbol}`}
+              aria-expanded={isExpanded}
+            >
+              <span>{isExpanded ? "[ ▴ Details ]" : "[ ▾ Details ]"}</span>
             </button>
 
             {/* Tertiary: [ ✕ Dismiss ] */}

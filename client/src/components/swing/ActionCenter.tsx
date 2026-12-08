@@ -15,6 +15,7 @@ import {
   sortForCockpit,
   isReadyDeskEligible,
   buildReadyDeskDedupeKey,
+  buildExecutionPayload,
   type ReadyDeskMarketContext,
 } from "@shared/readyAlerts";
 import { swingGet, swingSend, type WatchlistResp } from "@/lib/swing";
@@ -726,6 +727,7 @@ const ReadyExecutionCard = React.memo(function ReadyExecutionCard({
   const [shareModeOverride, setShareModeOverride] = useState<"auto" | "whole" | "fractional">("auto");
   const [sizingMode, setSizingMode] = useState<SizingMode>("risk_cap");
   const [showMoreReturns, setShowMoreReturns] = useState(false);
+  const [isDetailsExpanded, setIsDetailsExpanded] = useState(false);
   const [customRInput, setCustomRInput] = useState("8");
   const [isTicketDrawerOpen, setIsTicketDrawerOpen] = useState(false);
   const [copiedTicket, setCopiedTicket] = useState(false);
@@ -926,9 +928,9 @@ const ReadyExecutionCard = React.memo(function ReadyExecutionCard({
         entryPrice,
         stopLoss: stopLossPrice,
         target1_5R: cardMath.t1,
-        confirmedAtMs: setupTimestamps?.confirmedReadyAtMs,
+        confirmedAtMs: (d as any).confirmedAtMs ?? setupTimestamps?.confirmedReadyAtMs,
       }),
-    [effectivePrice, effectiveQuoteTs, marketOpen, isPractice, entryPrice, stopLossPrice, cardMath.t1, setupTimestamps?.confirmedReadyAtMs]
+    [effectivePrice, effectiveQuoteTs, marketOpen, isPractice, entryPrice, stopLossPrice, cardMath.t1, (d as any).confirmedAtMs, setupTimestamps?.confirmedReadyAtMs]
   );
 
   const halfShares = cardMath.scale50Shares;
@@ -939,22 +941,31 @@ const ReadyExecutionCard = React.memo(function ReadyExecutionCard({
     if (guardrail.isStale) return;
     const verifiedPx = verifiedQuote && !verifiedQuote.error ? verifiedQuote.price : (await handleVerifyLiveQuote()) ?? effectivePrice;
     const verifiedLabel = verifiedQuote?.timeLabel || `${formattedLastUpdated} CT`;
-    const t15 = calcTargetMetrics(entryPrice, stopLossPrice, cardMath.shares, 1.5);
-    const t20 = calcTargetMetrics(entryPrice, stopLossPrice, cardMath.shares, 2.0);
-    const t30 = calcTargetMetrics(entryPrice, stopLossPrice, cardMath.shares, 3.0);
-    const entryLegLine = guardrail.isStopLimit
-      ? `Leg 1 (Entry): BUY STOP-LIMIT ${cardMath.shares} sh @ Stop $${entryPrice.toFixed(2)} / Limit $${entryPrice.toFixed(2)} • DAY`
-      : `Leg 1 (Entry): BUY LIMIT ${cardMath.shares} sh @ $${entryPrice.toFixed(2)} • DAY`;
+    const exec = buildExecutionPayload(
+      {
+        ticker: d.symbol,
+        entryPrice,
+        stopLoss: stopLossPrice,
+        shares: cardMath.shares,
+        allocated: cardMath.actualCapitalDeployed,
+        dollarRisk: cardMath.totalRisk,
+        equityRiskPct: cardMath.equityRiskPct,
+        t1: cardMath.target1_5R,
+        t2: cardMath.target2_0R,
+        t3: cardMath.target3_0R,
+      },
+      safeNum(verifiedPx, effectivePrice)
+    );
     const ticketText = [
-      `FIDELITY PROP-FIRM OCO BRACKET — ${d.symbol} (${guardrail.orderType})`,
+      `FIDELITY PROP-FIRM OCO BRACKET — ${exec.ticker} (${exec.orderType})`,
       `Verified Live: $${safeNum(verifiedPx, effectivePrice).toFixed(2)} (${verifiedLabel})`,
-      `Sizing Mode: ${sizingMode === "risk_cap" ? `${activeRiskLabel} Risk Cap ($${cardMath.maxRiskBudget.toFixed(2)} Max)` : "Direct Capital"} | Deployed: $${cardMath.actualCapitalDeployed.toFixed(2)} (${useFractional ? "Fractional" : "Whole"})`,
-      `Dollar Risk: -$${cardMath.totalRisk.toFixed(2)} (${cardMath.equityRiskPct.toFixed(2)}% Acct)`,
-      entryLegLine,
-      `Leg 2 (1.5R Scale — 50%): SELL LIMIT ${cardMath.scale50Shares} sh @ $${t15.targetPrice} (+$${t15.dollarProfit} / +${t15.movePct}%)`,
-      `Leg 3 (2.0R Core — 30%): SELL LIMIT ${cardMath.core30Shares} sh @ $${t20.targetPrice} (+$${t20.dollarProfit} / +${t20.movePct}%)`,
-      `Leg 4 (3.0R Runner — 20%): SELL LIMIT ${cardMath.runner20Shares} sh @ $${t30.targetPrice} (+$${t30.dollarProfit} / +${t30.movePct}%)`,
-      `Hard Stop: SELL ${cardMath.shares} sh @ STOP $${stopLossPrice.toFixed(2)} (Max Risk: -$${cardMath.totalRisk.toFixed(2)})`,
+      `Sizing Mode: ${sizingMode === "risk_cap" ? `${activeRiskLabel} Max Loss ($${cardMath.maxRiskBudget.toFixed(2)} Max)` : "Direct Capital"} | Deployed: $${exec.allocated.toFixed(2)} (${useFractional ? "Fractional" : "Whole"})`,
+      `Dollar Risk: -$${exec.dollarRisk.toFixed(2)} (${exec.equityRiskPct.toFixed(2)}% Acct)`,
+      `Order: ${exec.orderLine} • DAY`,
+      `Target 1 (1.5R — 50%): SELL LIMIT ${cardMath.scale50Shares} sh @ $${exec.t1.toFixed(2)} (+$${exec.profit1.toFixed(2)} / +${exec.pct1}%)`,
+      `Target 2 (2.0R — 30%): SELL LIMIT ${cardMath.core30Shares} sh @ $${exec.t2.toFixed(2)} (+$${exec.profit2.toFixed(2)} / +${exec.pct2}%)`,
+      `Target 3 (3.0R — 20%): SELL LIMIT ${cardMath.runner20Shares} sh @ $${exec.t3.toFixed(2)} (+$${exec.profit3.toFixed(2)} / +${exec.pct3}%)`,
+      `Fidelity OCO: ${exec.fidelityOcoLine}`,
     ].join("\n");
     if (typeof navigator !== "undefined" && navigator.clipboard) {
       navigator.clipboard.writeText(ticketText).catch(() => {});
@@ -1075,7 +1086,7 @@ const ReadyExecutionCard = React.memo(function ReadyExecutionCard({
                 "Orders queued for next market open"
               ) : (
                 <span className="text-cyan-300/90">
-                  ⏳ Valid for {lifecycle.validity.formattedCountdown} (until {lifecycle.validity.expiresAtLabel}) • Max Entry: ${lifecycle.validity.maxChasePrice.toFixed(2)}
+                  ⏳ Valid for {lifecycle.validity.formattedCountdown} (until {(d as any).expiresAtLabel || lifecycle.validity.expiresAtLabel}) • Max Entry: ${safeNum((d as any).maxChasePrice, lifecycle.validity.maxChasePrice).toFixed(2)}
                 </span>
               )}
               <span className="ml-2 text-slate-500">• {timeframeTag}</span>
@@ -1160,19 +1171,21 @@ const ReadyExecutionCard = React.memo(function ReadyExecutionCard({
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowMoreReturns((prev) => !prev)}
-                  className="text-xs font-mono text-amber-300 hover:text-amber-200 bg-amber-500/10 border border-amber-400/30 rounded-md px-2.5 py-1 cursor-pointer transition-colors"
-                  data-testid={`button-more-returns-${d.symbol}`}
-                  aria-expanded={showMoreReturns}
-                >
-                  {showMoreReturns ? "− Hide Extended Runners ▴" : "+ More Returns (4R · 5R · 6R) ▾"}
-                </button>
-              </div>
+              {isDetailsExpanded && (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowMoreReturns((prev) => !prev)}
+                    className="text-xs font-mono text-amber-300 hover:text-amber-200 bg-amber-500/10 border border-amber-400/30 rounded-md px-2.5 py-1 cursor-pointer transition-colors"
+                    data-testid={`button-more-returns-${d.symbol}`}
+                    aria-expanded={showMoreReturns}
+                  >
+                    {showMoreReturns ? "− Hide Extended Runners ▴" : "+ More Returns (4R · 5R · 6R) ▾"}
+                  </button>
+                </div>
+              )}
 
-              {showMoreReturns && (
+              {isDetailsExpanded && showMoreReturns && (
                 <div className="flex flex-col gap-2 min-w-0" data-testid={`more-returns-grid-${d.symbol}`}>
                   <div className="grid grid-cols-3 gap-2 w-full font-mono tabular-nums min-w-0">
                     {[4.0, 5.0, 6.0].map((rVal) => {
@@ -1357,51 +1370,65 @@ const ReadyExecutionCard = React.memo(function ReadyExecutionCard({
           )}
         </div>
 
-        {/* Row 4: Action Footer */}
+        {/* Row 4: Clean 3-Button Action Footer (No Clipping) */}
         <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
           <button
             type="button"
             onClick={handleCopyTicket}
             disabled={guardrail.isStale || lifecycle.isStaleQuote}
-            className="flex-1 h-8 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-emerald-400/70 text-emerald-300 font-mono font-bold text-xs uppercase tracking-wider transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:border-slate-700 disabled:text-slate-500"
+            className="flex-1 min-w-[130px] h-8 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 border border-emerald-400/70 text-emerald-300 font-mono font-bold text-xs uppercase tracking-wider whitespace-nowrap transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:border-slate-700 disabled:text-slate-500"
             data-testid={`button-copy-oco-card-${d.symbol}`}
           >
-            {copiedTicket ? "✓ Copied Auto-Sell Plan" : "⚡ Copy Auto-Sell Plan"}
+            {copiedTicket ? "✓ Copied!" : "[ 📋 Copy Ticket ]"}
           </button>
 
           <button
             type="button"
             onClick={() => onConfirmExecute(d, ver)}
             disabled={isArming || guardrail.isStale}
-            className="h-8 px-3 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/50 text-emerald-200 font-mono font-bold text-xs uppercase tracking-wider transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            className="h-8 px-3 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/50 text-emerald-200 font-mono font-bold text-xs uppercase tracking-wider whitespace-nowrap transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             data-testid={`button-log-active-trade-${d.symbol}`}
           >
-            {isArming ? "..." : "✓ Log Trade"}
+            {isArming ? "..." : "[ ✓ Log Trade ]"}
           </button>
 
           <button
             type="button"
-            disabled={guardrail.isStale || verifiedQuote?.isVerifying}
-            onClick={() => void handleVerifyLiveQuote()}
-            className="h-8 px-2.5 rounded-lg bg-cyan-950/50 hover:bg-cyan-900/60 border border-cyan-500/40 text-cyan-300 font-mono font-bold text-xs transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-            data-testid={`button-verify-live-${d.symbol}`}
+            onClick={() => setIsDetailsExpanded((prev) => !prev)}
+            className="h-8 px-3 rounded-lg bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700 text-slate-200 font-mono font-bold text-xs uppercase tracking-wider whitespace-nowrap transition-all cursor-pointer"
+            data-testid={`button-ready-details-${d.symbol}`}
+            aria-expanded={isDetailsExpanded}
           >
-            {verifiedQuote?.isVerifying ? "Verifying..." : "🔄 Verify Live Quote"}
-          </button>
-
-          <button
-            type="button"
-            disabled={guardrail.isStale}
-            onClick={() => {
-              void handleVerifyLiveQuote();
-              setIsTicketDrawerOpen(true);
-            }}
-            className="h-8 px-2.5 rounded-lg bg-transparent hover:bg-slate-800/80 border border-slate-700 text-slate-300 hover:text-white font-mono font-semibold text-xs transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-            data-testid={`button-massive-arm-${d.symbol}`}
-          >
-            Open Full Ticket
+            {isDetailsExpanded ? "[ ▴ Details ]" : "[ ▾ Details ]"}
           </button>
         </div>
+
+        {isDetailsExpanded && (
+          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-800/80">
+            <button
+              type="button"
+              disabled={guardrail.isStale || verifiedQuote?.isVerifying}
+              onClick={() => void handleVerifyLiveQuote()}
+              className="h-8 px-2.5 rounded-lg bg-cyan-950/50 hover:bg-cyan-900/60 border border-cyan-500/40 text-cyan-300 font-mono font-bold text-xs whitespace-nowrap transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              data-testid={`button-verify-live-${d.symbol}`}
+            >
+              {verifiedQuote?.isVerifying ? "Verifying..." : "🔄 Verify Live Quote"}
+            </button>
+
+            <button
+              type="button"
+              disabled={guardrail.isStale}
+              onClick={() => {
+                void handleVerifyLiveQuote();
+                setIsTicketDrawerOpen(true);
+              }}
+              className="h-8 px-2.5 rounded-lg bg-transparent hover:bg-slate-800/80 border border-slate-700 text-slate-300 hover:text-white font-mono font-semibold text-xs whitespace-nowrap transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              data-testid={`button-massive-arm-${d.symbol}`}
+            >
+              Open Full Ticket
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Fidelity Broker Card Slide-Over Drawer */}
@@ -1582,7 +1609,25 @@ function ActionCenterInner() {
 
   const serverReadyQ = useQuery<{ readySetups: Array<Record<string, any>>; serverTimeCT: string }>({
     queryKey: ["/api/setups/ready"],
-    queryFn: async () => (await safeFetchJson("/api/setups/ready", { timeoutMs: 6000 })) ?? { readySetups: [], serverTimeCT: "" },
+    queryFn: async () => {
+      const data = await safeFetchJson<{ readySetups: Array<Record<string, any>>; serverTimeCT: string }>("/api/setups/ready", { timeoutMs: 6000 });
+      if (data && Array.isArray(data.readySetups)) {
+        try {
+          if (typeof localStorage !== "undefined") {
+            localStorage.setItem("chizzle_latched_ready_setups_v1", JSON.stringify(data.readySetups));
+          }
+        } catch {}
+        return data;
+      }
+      try {
+        const cached = typeof localStorage !== "undefined" ? localStorage.getItem("chizzle_latched_ready_setups_v1") : null;
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed)) return { readySetups: parsed, serverTimeCT: "" };
+        }
+      } catch {}
+      return { readySetups: [], serverTimeCT: "" };
+    },
     refetchInterval: () => (isMarketOpen() ? 10_000 : false),
     refetchOnWindowFocus: true,
     staleTime: 5_000,
@@ -2383,7 +2428,8 @@ function ActionCenterInner() {
       const hr = Number(parts.find((p) => p.type === "hour")?.value || 0);
       const min = Number(parts.find((p) => p.type === "minute")?.value || 0);
       const totalMin = hr * 60 + min;
-      withinAlertHours = wd !== "Sat" && wd !== "Sun" && totalMin >= 8 * 60 + 30 && totalMin <= 14 * 60 + 45;
+      // Opening-Bell Whipsaw Filter: block new READY_TO_TRADE promotions 8:30 AM - 8:45 AM CT
+      withinAlertHours = wd !== "Sat" && wd !== "Sun" && totalMin >= 8 * 60 + 45 && totalMin <= 14 * 60 + 45;
     } catch {}
     return {
       isPracticeMode: isPractice,
@@ -2445,7 +2491,12 @@ function ActionCenterInner() {
             0
           );
           if (livePx <= 0 || entryPx <= 0) return false;
-          if (Math.abs(livePx - entryPx) / entryPx > 0.01) return false;
+          // Higher-timeframe trend health: Daily bullish & 4H intact & not extended > 2.5% above 20-SMA
+          const dailyBearish = String((s as any).dailyRegime || "").toUpperCase() === "BEARISH";
+          const fourHourBearish = String((s as any).weeklyRegime || "").toUpperCase() === "BEARISH" || Boolean((s as any).hasHardBlock);
+          const sma20Val = safeNum((s as any).sma20, 0);
+          const extendedAbove20Sma = sma20Val > 0 && ((livePx - sma20Val) / sma20Val) * 100 > 2.5;
+          if (dailyBearish || fourHourBearish || extendedAbove20Sma) return false;
 
           const rawQTs = (s as any).quoteTimestamp ? Date.parse(String((s as any).quoteTimestamp)) : 0;
           const quoteTsMs = Number.isFinite(rawQTs) && rawQTs > 0 ? rawQTs : marketStore.lastTickTimestamp;

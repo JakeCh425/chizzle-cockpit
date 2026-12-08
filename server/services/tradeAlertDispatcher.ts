@@ -3,10 +3,11 @@
 //  Shared by MarketEngine (automatic READY transitions) and /api/alerts/*
 // ============================================================================
 
-import { buildReadyDeskDedupeKey } from "../../shared/readyAlerts";
+import { buildReadyDeskDedupeKey, buildExecutionPayload } from "../../shared/readyAlerts";
 import { upsertActiveReadySetup } from "./activeReadyStore";
 
 export interface DispatchTradeAlertInput {
+  setupId?: string;
   ticker: string;
   stage?: string;
   step?: number;
@@ -139,8 +140,42 @@ export async function dispatchTradeAlert(
 
   const candleTs =
     input.confirmedCandleTimestamp || new Date().toISOString().slice(0, 13); // YYYY-MM-DDTHH
-  const dedupeKey = buildReadyDeskDedupeKey(ticker, candleTs, entryPrice);
+  const frontendUrl = (process.env.FRONTEND_URL || "https://chizzle-cockpit-duyn.onrender.com").replace(/\/+$/, "");
+  const maxChasePrice = Number(
+    input.maxChasePrice ||
+      Math.min(entryPrice * 1.0075, entryPrice + (target1_5R - entryPrice) * 0.4)
+  );
+
+  // Write/latch into authoritative activeReadySetups BEFORE firing Telegram/Email
   const now = Date.now();
+  const latchedSetup = !isTest
+    ? upsertActiveReadySetup({
+        setupId: input.setupId,
+        ticker,
+        stage: "READY",
+        entryPrice,
+        stopLoss,
+        target1_5R,
+        target2_0R,
+        target3_0R: Number((entryPrice + riskPerShare * 3.0).toFixed(2)),
+        confirmedAt: new Date(now).toISOString(),
+        confirmedAtMs: now,
+        confirmedAtLabel: confirmedTime,
+        expiresAt: new Date(now + 180 * 60_000).toISOString(),
+        expiresAtMs: now + 180 * 60_000,
+        maxChasePrice,
+        alertSent: true,
+        shares,
+        allocated,
+        dollarRisk,
+        equityRiskPct,
+        livePrice,
+        confirmedCandleTimestamp: candleTs,
+      })
+    : null;
+
+  // Deduplicate strictly by latched setupId (or fallback candle-bar key)
+  const dedupeKey = latchedSetup?.setupId || input.setupId || buildReadyDeskDedupeKey(ticker, candleTs, entryPrice);
   const TWELVE_HOURS_MS = 12 * 60 * 60 * 1000;
 
   if (!isTest) {
@@ -161,76 +196,72 @@ export async function dispatchTradeAlert(
     dispatchAlertsCache.set(dedupeKey, now);
   }
 
-  const maxChasePrice = Number(
-    input.maxChasePrice ||
-      Math.min(entryPrice * 1.0075, entryPrice + (target1_5R - entryPrice) * 0.4)
-  );
-
-  // Clamp expiresAt to the earlier of confirmedAt + 180 minutes OR 2:45 PM CT (15m before US market close)
-  const threeHoursLaterMs = now + Math.min(180, Number(input.remainingMinutes ?? 180)) * 60_000;
-  const ctNow = new Date(new Date(now).toLocaleString("en-US", { timeZone: "America/Chicago" }));
-  const ct245 = new Date(ctNow);
-  ct245.setHours(14, 45, 0, 0);
-  const deltaTo245 = ct245.getTime() - ctNow.getTime();
-  const cutoff245Ms = deltaTo245 > 0 ? now + deltaTo245 : threeHoursLaterMs;
-  const clampedExpiresMs = Math.min(threeHoursLaterMs, cutoff245Ms);
-  const remainingMinutes = Math.max(0, Math.round((clampedExpiresMs - now) / 60_000));
+  const expiresAtMs = latchedSetup?.expiresAtMs ?? now + 180 * 60_000;
+  const remainingMinutes = Math.max(0, Math.round((expiresAtMs - now) / 60_000));
   const expiresAtLabel = String(
-    input.expiresAt ||
-      new Date(clampedExpiresMs).toLocaleTimeString("en-US", {
+    latchedSetup?.expiresAtLabel ||
+      input.expiresAt ||
+      new Date(expiresAtMs).toLocaleTimeString("en-US", {
         timeZone: "America/Chicago",
         hour: "numeric",
         minute: "2-digit",
         hour12: true,
       }) + " CT"
   );
-  const pct1_5R = entryPrice > 0 ? (((target1_5R - entryPrice) / entryPrice) * 100).toFixed(2) : "0.00";
-  const pct2_0R = entryPrice > 0 ? (((target2_0R - entryPrice) / entryPrice) * 100).toFixed(2) : "0.00";
-  const t1Shares = shares <= 1 ? shares : Math.max(1, Math.floor(shares * 0.5));
-  const frontendUrl = (process.env.FRONTEND_URL || "https://chizzle-cockpit-duyn.onrender.com").replace(/\/+$/, "");
 
-  // Write to authoritative activeReadySetups BEFORE firing Telegram/Email (100% 1-to-1 parity with UI)
-  if (!isTest) {
-    const target3_0R = Number((entryPrice + riskPerShare * 3.0).toFixed(2));
-    upsertActiveReadySetup({
+  const exec = buildExecutionPayload(
+    latchedSetup ?? {
       ticker,
-      stage: "READY",
       entryPrice,
       stopLoss,
-      target1_5R,
-      target2_0R,
-      target3_0R,
-      confirmedAt: confirmedTime,
-      confirmedAtMs: now,
-      expiresAt: expiresAtLabel,
-      expiresAtMs: clampedExpiresMs,
-      maxChasePrice,
-      alertSent: true,
       shares,
       allocated,
       dollarRisk,
       equityRiskPct,
-      livePrice,
-      confirmedCandleTimestamp: candleTs,
-    });
-  }
+      target1_5R,
+      target2_0R,
+    },
+    livePrice,
+    frontendUrl
+  );
 
-  const orderType = livePrice > 0 && entryPrice > livePrice ? "BUY STOP-LIMIT" : "BUY LIMIT";
   const textBody = [
-    `${isTest ? "🧪 TEST ALERT — " : ""}⚡ CHIZZLE READY TO TRADE: ${ticker} | Live Price: $${livePrice.toFixed(2)} | Confirmed: ${confirmedTime}`,
+    `${isTest ? "🧪 TEST ALERT — " : ""}⚡ CHIZZLE READY TO TRADE: ${exec.ticker} | Live Price: $${livePrice.toFixed(2)} | Confirmed: ${confirmedTime}`,
     ``,
     `⏳ VALIDITY WINDOW:`,
     `• Lasts Until: ${expiresAtLabel} (${remainingMinutes} mins) • Max Chase Price: $${maxChasePrice.toFixed(2)} (Auto-cancels if price runs above this)`,
     ``,
-    `📊 EXECUTION PLAN (${shares} Shares • $${allocated.toFixed(2)} Capital):`,
-    `• ${orderType}: $${entryPrice.toFixed(2)} • Hard Stop (1.0R): $${stopLoss.toFixed(2)} (-$${dollarRisk.toFixed(2)} / ${equityRiskPct.toFixed(2)}% Acct)`,
-    `• Target 1 (1.5R): $${target1_5R.toFixed(2)} (+$${profit1_5R.toFixed(2)} / +${pct1_5R}%) • Target 2 (2.0R): $${target2_0R.toFixed(2)} (+$${profit2_0R.toFixed(2)} / +${pct2_0R}%)`,
+    `📊 EXECUTION PLAN (${exec.shares} Shares • $${exec.allocated.toFixed(2)} Capital):`,
+    `• ${exec.orderLine} • Hard Stop (1.0R): $${exec.stopLoss.toFixed(2)} (-$${exec.dollarRisk.toFixed(2)} / ${exec.equityRiskPct.toFixed(2)}% Acct)`,
+    `• Target 1 (1.5R): $${exec.t1.toFixed(2)} (+$${exec.profit1.toFixed(2)} / +${exec.pct1}%)`,
+    `• Target 2 (2.0R): $${exec.t2.toFixed(2)} (+$${exec.profit2.toFixed(2)} / +${exec.pct2}%)`,
+    `• Target 3 (3.0R): $${exec.t3.toFixed(2)} (+$${exec.profit3.toFixed(2)} / +${exec.pct3}%)`,
     ``,
     `📋 FIDELITY OCO:`,
-    `BUY LIMIT ${shares} ${ticker} @ $${entryPrice.toFixed(2)} | OCO: Sell ${t1Shares} sh Limit @ $${target1_5R.toFixed(2)} (50%) / Sell ${shares} sh Stop @ $${stopLoss.toFixed(2)} (100%)`,
+    `${exec.fidelityOcoLine}`,
     ``,
-    `🔗 Open in Cockpit: ${frontendUrl}/#/?ticker=${encodeURIComponent(ticker)}`,
+    `🔗 Open in Cockpit: ${exec.cockpitUrl}`,
   ].join("\n");
+
+  const htmlBody = [
+    `<div style="font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background:#060913; color:#e2e8f0; padding:20px; border-radius:10px;">`,
+    `<h2 style="margin:0 0 12px; color:#34d399;">${isTest ? "🧪 TEST ALERT — " : ""}⚡ CHIZZLE READY TO TRADE: ${exec.ticker}</h2>`,
+    `<p style="margin:0 0 10px;">Live Price: <strong>$${livePrice.toFixed(2)}</strong> &nbsp;|&nbsp; Confirmed: <strong>${confirmedTime}</strong></p>`,
+    `<p style="margin:0 0 12px; color:#fbbf24;">⏳ Valid Until: <strong>${expiresAtLabel}</strong> (${remainingMinutes} mins) &nbsp;•&nbsp; Max Chase Price: <strong>$${maxChasePrice.toFixed(2)}</strong></p>`,
+    `<div style="background:#0d1424; border:1px solid #1e293b; padding:12px; border-radius:8px; margin-bottom:12px;">`,
+    `<div style="font-weight:bold; color:#38bdf8; margin-bottom:6px;">📊 EXECUTION PLAN (${exec.shares} Shares • $${exec.allocated.toFixed(2)} Capital)</div>`,
+    `<div>• <strong>${exec.orderLine}</strong> • Hard Stop (1.0R): $${exec.stopLoss.toFixed(2)} (-$${exec.dollarRisk.toFixed(2)} / ${exec.equityRiskPct.toFixed(2)}% Acct)</div>`,
+    `<div>• Target 1 (1.5R): $${exec.t1.toFixed(2)} (+$${exec.profit1.toFixed(2)} / +${exec.pct1}%)</div>`,
+    `<div>• Target 2 (2.0R): $${exec.t2.toFixed(2)} (+$${exec.profit2.toFixed(2)} / +${exec.pct2}%)</div>`,
+    `<div>• Target 3 (3.0R): $${exec.t3.toFixed(2)} (+$${exec.profit3.toFixed(2)} / +${exec.pct3}%)</div>`,
+    `</div>`,
+    `<div style="background:#0d1424; border:1px solid #1e293b; padding:12px; border-radius:8px; margin-bottom:14px;">`,
+    `<div style="font-weight:bold; color:#a78bfa; margin-bottom:6px;">📋 FIDELITY OCO</div>`,
+    `<div>${exec.fidelityOcoLine}</div>`,
+    `</div>`,
+    `<p style="margin:0;"><a href="${exec.cockpitUrl}" style="display:inline-block; background:#10b981; color:#020617; font-weight:bold; padding:10px 16px; border-radius:6px; text-decoration:none;">Open in Cockpit</a></p>`,
+    `</div>`,
+  ].join("");
 
   let telegramSent = false;
   let telegramStatus: number | null = null;
@@ -280,6 +311,7 @@ export async function dispatchTradeAlert(
           to: [emailTo],
           subject,
           text: textBody,
+          html: htmlBody,
         }),
       });
       emailStatus = emRes.status;

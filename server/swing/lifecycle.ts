@@ -561,6 +561,17 @@ function evalDetection(det: Detection, c: Ctx): Candidate {
     return out("BLOCKED_DATA_MISMATCH", { earlyTrigger: early });
   }
 
+  // ── Opening-Bell Whipsaw Filter: block non-practice READY_TO_TRADE from 8:30–8:45 AM CT ──
+  if (!isPractice) {
+    const nowParts = chicago(c.E.now);
+    if (nowParts.weekday >= 1 && nowParts.weekday <= 5 && nowParts.minutes >= 8 * 60 + 30 && nowParts.minutes < 8 * 60 + 45) {
+      d.riskLabel = "OPENING BELL STAND-DOWN (8:30–8:45 AM CT)";
+      d.whyNotReady = ["Opening-bell spread whipsaw filter active until 8:45 AM CT."];
+      d.nextAction = "Wait until 8:45 AM CT for opening-bell spreads to settle before promoting to Ready.";
+      return out("SETUP_CONFIRMED", { earlyTrigger: early });
+    }
+  }
+
   d.nextAction = isPractice ? "Practice plan is available (1H momentum). Review entry, stop, targets, and risk." : "Practice plan is available. Review entry, stop, targets, and risk.";
   if (isPractice) {
     (d as any).flag = "PRACTICE";

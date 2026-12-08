@@ -161,3 +161,114 @@ export function buildReadyDeskDedupeKey(
 ): string {
   return `${String(ticker || "").trim().toUpperCase()}_${confirmed1HCandleTimestamp}_${Number(entryPrice || 0).toFixed(2)}`;
 }
+
+export interface LatchedExecutionInput {
+  setupId?: string;
+  ticker: string;
+  entryPrice: number;
+  stopLoss: number;
+  shares: number;
+  allocated?: number;
+  dollarRisk?: number;
+  equityRiskPct?: number;
+  t1?: number;
+  t2?: number;
+  t3?: number;
+  target1_5R?: number;
+  target2_0R?: number;
+  target3_0R?: number;
+}
+
+export interface ExecutionPayload {
+  ticker: string;
+  orderType: "BUY LIMIT" | "BUY STOP-LIMIT";
+  orderLine: string;
+  entryPrice: number;
+  stopLoss: number;
+  shares: number;
+  t1Shares: number;
+  allocated: number;
+  dollarRisk: number;
+  equityRiskPct: number;
+  t1: number;
+  t2: number;
+  t3: number;
+  profit1: number;
+  profit2: number;
+  profit3: number;
+  pct1: string;
+  pct2: string;
+  pct3: string;
+  roc1: string;
+  roc2: string;
+  roc3: string;
+  fidelityOcoLine: string;
+  cockpitUrl: string;
+}
+
+export function buildExecutionPayload(
+  latchedSetup: LatchedExecutionInput,
+  livePrice: number,
+  frontendUrl = "https://chizzle-cockpit-duyn.onrender.com"
+): ExecutionPayload {
+  const ticker = String(latchedSetup.ticker || "SPY").trim().toUpperCase();
+  const entryPrice = Number(latchedSetup.entryPrice || 0);
+  const stopLoss = Number(latchedSetup.stopLoss || +(entryPrice * 0.98).toFixed(2));
+  const riskPerShare = Math.max(0.01, Math.abs(entryPrice - stopLoss));
+  const shares = Math.max(0, Number(latchedSetup.shares || 0));
+  const t1Shares = shares <= 1 ? shares : Math.max(1, Math.floor(shares * 0.5));
+  const allocated = Number(latchedSetup.allocated ?? shares * entryPrice);
+  const dollarRisk = Number(latchedSetup.dollarRisk ?? riskPerShare * shares);
+  const equityRiskPct = Number(latchedSetup.equityRiskPct ?? 1.0);
+
+  const t1 = Number((latchedSetup.t1 ?? latchedSetup.target1_5R ?? entryPrice + riskPerShare * 1.5).toFixed(2));
+  const t2 = Number((latchedSetup.t2 ?? latchedSetup.target2_0R ?? entryPrice + riskPerShare * 2.0).toFixed(2));
+  const t3 = Number((latchedSetup.t3 ?? latchedSetup.target3_0R ?? entryPrice + riskPerShare * 3.0).toFixed(2));
+
+  const profit1 = Number(((t1 - entryPrice) * shares).toFixed(2));
+  const profit2 = Number(((t2 - entryPrice) * shares).toFixed(2));
+  const profit3 = Number(((t3 - entryPrice) * shares).toFixed(2));
+
+  const pct1 = entryPrice > 0 ? (((t1 - entryPrice) / entryPrice) * 100).toFixed(2) : "0.00";
+  const pct2 = entryPrice > 0 ? (((t2 - entryPrice) / entryPrice) * 100).toFixed(2) : "0.00";
+  const pct3 = entryPrice > 0 ? (((t3 - entryPrice) / entryPrice) * 100).toFixed(2) : "0.00";
+
+  const roc1 = allocated > 0 ? ((profit1 / allocated) * 100).toFixed(2) : pct1;
+  const roc2 = allocated > 0 ? ((profit2 / allocated) * 100).toFixed(2) : pct2;
+  const roc3 = allocated > 0 ? ((profit3 / allocated) * 100).toFixed(2) : pct3;
+
+  // Standardized Order Type: BUY LIMIT when livePrice >= entryPrice, BUY STOP-LIMIT only when livePrice < entryPrice
+  const orderType: "BUY LIMIT" | "BUY STOP-LIMIT" =
+    livePrice > 0 && livePrice < entryPrice ? "BUY STOP-LIMIT" : "BUY LIMIT";
+  const orderLine = `${orderType} @ $${entryPrice.toFixed(2)}`;
+  const fidelityOcoLine = `${orderType} ${shares} ${ticker} @ $${entryPrice.toFixed(2)} | OCO: Sell ${t1Shares} sh Limit @ $${t1.toFixed(2)} (50%) / Sell ${shares} sh Stop @ $${stopLoss.toFixed(2)} (100%)`;
+  const cleanBase = frontendUrl.replace(/\/+$/, "");
+  const cockpitUrl = `${cleanBase}/#/?ticker=${encodeURIComponent(ticker)}`;
+
+  return {
+    ticker,
+    orderType,
+    orderLine,
+    entryPrice,
+    stopLoss,
+    shares,
+    t1Shares,
+    allocated,
+    dollarRisk,
+    equityRiskPct,
+    t1,
+    t2,
+    t3,
+    profit1,
+    profit2,
+    profit3,
+    pct1,
+    pct2,
+    pct3,
+    roc1,
+    roc2,
+    roc3,
+    fidelityOcoLine,
+    cockpitUrl,
+  };
+}
