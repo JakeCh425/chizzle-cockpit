@@ -10,7 +10,7 @@ import { PRACTICE_BANNER, SETUP_STATUSES, WATCH_CATEGORIES, practiceVerdict, typ
 import { isChartDrawingsEnabled, isMarketContextEnabled, isUnifiedSwingEnabled } from "../featureFlags";
 import { DrawingError, createDrawing, deleteDrawing, drawingsTablePresent, listDrawings, updateDrawing } from "./drawings";
 import { contextStats, getMarketContext } from "./context";
-import { CHART_RANGES, CHART_TFS, chartBars, decisionFor, loadSettings, readDataEvents, readLog, refreshStatus, runPlanAnalysis, saveSettings, scan, scanNow, setFocusHint, settingsPatchSchema, startSwingScheduler } from "./service";
+import { CHART_RANGES, CHART_TFS, chartBars, decisionFor, loadSettings, readDataEvents, readLog, refreshStatus, runPlanAnalysis, saveSettings, scan, scanNow, setEarningsOverride, setFocusHint, settingsPatchSchema, startSwingScheduler } from "./service";
 import { perfSummary, recentSpans } from "./perf";
 import { TradeError, armTrade, cancelTrade, closeTrade, configureTrades, editTrade, fillTrade, getTrade, listEvents as listTradeEvents, listTrades, openTradeSymbols, tradesSummary } from "./trades";
 import { onScanPriority } from "./service";
@@ -266,6 +266,13 @@ export function registerSwingRoutes(app: Express) {
   app.post("/api/swing/trades/:id/fill", wrap(async (req, res) => { const id = tradeId(req, res); if (id == null) return; return { ok: true, trade: await fillTrade(id, req.body) }; }));
   app.post("/api/swing/trades/:id/close", wrap(async (req, res) => { const id = tradeId(req, res); if (id == null) return; return { ok: true, trade: await closeTrade(id, req.body) }; }));
   app.post("/api/swing/trades/:id/cancel", wrap(async (req, res) => { const id = tradeId(req, res); if (id == null) return; return { ok: true, trade: await cancelTrade(id, req.body) }; }));
+
+  app.post("/api/swing/earnings-override/:symbol", wrap(async (req) => {
+    const sym = String(req.params.symbol || "").toUpperCase().trim();
+    const override = req.body?.override !== false;
+    if (sym) setEarningsOverride(sym, override);
+    return { ok: true, symbol: sym, override };
+  }));
 
   app.delete("/api/swing/journal/:id", wrap(async (req, res) => {
     const id = Number(req.params.id);

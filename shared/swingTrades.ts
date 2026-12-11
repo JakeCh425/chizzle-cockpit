@@ -25,13 +25,13 @@ export function tradeMath(l: Partial<TradeLevels>): TradeMath {
   const shares = fin(l.shares) && l.shares >= 0 ? l.shares : 0;
   if (entry == null || entry <= 0) problems.push("Entry price is required.");
   if (stop == null || stop <= 0) problems.push("Stop loss is required.");
-  if (entry != null && stop != null && stop >= entry) problems.push("Stop loss must be below the entry (long practice plan).");
+  if (entry != null && stop != null && stop > entry) problems.push("Stop loss cannot be above the entry (long practice plan).");
   if (t1 == null || t1 <= 0) problems.push("Target 1 is required.");
   if (entry != null && t1 != null && t1 <= entry) problems.push("Target 1 must be above the entry.");
   if (t2 != null && t1 != null && t2 <= t1) problems.push("Target 2 must be above Target 1.");
   if (fin(l.stopLimit) && stop != null && l.stopLimit >= stop) problems.push("Stop limit must be below the stop loss trigger.");
   if (l.shares != null && (!fin(l.shares) || l.shares < 0)) problems.push("Shares must be zero or more.");
-  const riskPerShare = entry != null && stop != null && stop < entry ? r2(entry - stop) : null;
+  const riskPerShare = entry != null && stop != null && stop <= entry ? r2(entry - stop) : null;
   const rrT1 = riskPerShare && t1 != null && t1 > entry! ? r2((t1 - entry!) / riskPerShare) : null;
   const rrT2 = riskPerShare && t2 != null && t2 > entry! ? r2((t2 - entry!) / riskPerShare) : null;
   return {

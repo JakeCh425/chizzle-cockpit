@@ -38,6 +38,9 @@ export function ActiveExecutionHeroCard({
   const [isExecuting, setIsExecuting] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
   const [isTicketExpanded, setIsTicketExpanded] = useState(false);
+  const [checkedSteps, setCheckedSteps] = useState<Record<number, boolean>>({});
+  const toggleChecklistStep = (step: number) =>
+    setCheckedSteps((prev) => ({ ...prev, [step]: !prev[step] }));
 
   // Dynamic share & capital sizing via shared computeSwingPositionMath (Single Source of Truth)
   const safeEntry = safeNum(trade.entryPrice, 0);
@@ -135,9 +138,13 @@ export function ActiveExecutionHeroCard({
   const extendedBadgeText = `[ ⏳ EXTENDED: ${diffSign}${safeNum(priceExtensionPercent).toFixed(1)}% ABOVE ENTRY — AWAIT RETEST ]`;
 
   // Extended runners and planned P&L calculations (aligned with shared 1.5R / 2.0R / 3.0R math)
+  const safeTarget1 = safeNum(trade.target1, sharedMath ? sharedMath.target1_5R : +(safeEntry + 1.5 * safeRiskPerShare).toFixed(2));
+  const safeTarget2 = safeNum(trade.target2, sharedMath ? sharedMath.target2_0R : +(safeEntry + 2.0 * safeRiskPerShare).toFixed(2));
   const t3Price = safeNum(tradeExt.target3, sharedMath ? sharedMath.target3_0R : +(safeEntry + 3 * safeRiskPerShare).toFixed(2));
+  const maxChasePrice = safeNum((trade as any).maxChasePrice, +(safeEntry * 1.0075).toFixed(2));
+  const orderActionLabel = livePrice < safeEntry ? "BUY STOP-LIMIT" : "BUY LIMIT";
   const plannedLoss = +safeNum(totalRisk).toFixed(2);
-  const plannedGain = sharedMath ? sharedMath.profit1_5 : +(calculatedShares * (safeNum(trade.target1, safeEntry) - safeEntry)).toFixed(2);
+  const plannedGain = safeNum(sharedMath ? sharedMath.profit1_5 : calculatedShares * (safeTarget1 - safeEntry), 0);
 
   const copyToClipboard = async (text: string, key: string, label: string) => {
     try {
@@ -248,6 +255,25 @@ export function ActiveExecutionHeroCard({
               <span>{trade.symbol}</span>
             </h3>
 
+            {(() => {
+              const grade = (trade as any).qualityGrade ?? "B";
+              const label = (trade as any).qualityLabel ?? (grade === "A+" ? "A+ LEADER" : grade === "A" ? "A SETUP" : "B SETUP");
+              const gradeCls =
+                grade === "A+"
+                  ? "bg-emerald-500/20 border-emerald-400/60 text-emerald-300"
+                  : grade === "A"
+                  ? "bg-cyan-500/20 border-cyan-400/60 text-cyan-300"
+                  : "bg-slate-800 border-slate-600 text-slate-300";
+              return (
+                <span
+                  className={`px-1.5 py-0.5 rounded border text-[10px] font-mono font-bold uppercase whitespace-nowrap ${gradeCls}`}
+                  data-testid={`hero-quality-grade-${trade.symbol}`}
+                >
+                  {label}
+                </span>
+              );
+            })()}
+
             {/* Current Live Price */}
             <div className="flex items-baseline gap-1 shrink-0">
               <span className="text-2xl font-bold font-mono text-slate-100 ml-2 tabular-nums" data-testid={`hero-live-price-${trade.symbol}`}>
@@ -264,29 +290,11 @@ export function ActiveExecutionHeroCard({
               </span>
             </div>
 
-            {/* Status Pill (Consolidated High-Contrast Badge) */}
+            {/* Status Pill (Single Plain-English Primary Badge) */}
             <span className="px-2.5 py-1 text-xs font-bold font-mono uppercase rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/50 shrink-0">
-              ⚡ READY TO EXECUTE
+              {isWithinExecutionRange ? "Ready to Buy" : "Price Extended — Wait"}
             </span>
             <span className="sr-only">[ ⚡ LIVE EXECUTION READY ]</span>
-
-            {!isWithinExecutionRange && (
-              <span
-                className="px-2.5 py-1 text-xs font-bold font-mono uppercase rounded-md bg-amber-500/20 text-amber-300 border border-amber-500/50 shrink-0"
-                data-testid={`badge-hero-extended-${trade.symbol}`}
-              >
-                {extendedBadgeText}
-              </span>
-            )}
-
-            {/* Secondary Context (Support Level & Timestamp Pill) */}
-            <span
-              className="text-xs text-slate-400 font-mono ml-auto mr-3 hidden sm:inline shrink-0"
-              data-testid={`badge-hero-alert-sent-${trade.symbol}`}
-            >
-              {trade.testedLine ? `1H ${trade.testedLine.replace("_", "-").toUpperCase()} Confirmed` : "1H 20-SMA Confirmed"} · {alertTimeText}
-              <span className="sr-only">1H 20-SMA CONFIRMED [ 🔔 Alert Sent: {alertTimeText} ]</span>
-            </span>
           </div>
 
           {/* Right: [ ⌄ Details ] toggle button */}
@@ -317,25 +325,25 @@ export function ActiveExecutionHeroCard({
           </div>
         </div>
 
-        {/* ROW 2 (Large Semantic Data Columns - 4-Column Balanced Grid): Limit Entry, Protective Stop, Target 1, Position Sizing */}
+        {/* ROW 2 (Large Semantic Data Columns - 4-Column Balanced Grid): Buy Price, Stop Loss, Target 1, Shares & Cost */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 py-3 my-2 border-y border-slate-800/80">
-          {/* Col 1: Limit Entry */}
+          {/* Col 1: Buy Price */}
           <div className="flex flex-col">
             <span className="text-[11px] font-mono uppercase tracking-wider text-slate-400 font-semibold">
-              ENTRY (LIMIT)
+              BUY PRICE
             </span>
             <span className="text-2xl font-bold font-mono text-cyan-400 tabular-nums">
-              ${trade.entryPrice.toFixed(2)}
+              ${safeEntry.toFixed(2)}
             </span>
             <span className="text-xs text-slate-400 font-mono">
-              1H Candle Confirmed
+              Max Chase: ${maxChasePrice.toFixed(2)}
             </span>
             <span className="sr-only text-[9px] uppercase tracking-widest text-slate-gray font-mono font-bold text-2xl font-mono tabular-nums font-bold text-soft-white">
               Limit Entry Price
             </span>
           </div>
 
-          {/* Col 2: Protective Stop */}
+          {/* Col 2: Stop Loss */}
           {(() => {
             const stopRiskPerShare = Math.max(0, safeEntry - safeStop);
             const totalStopLossDollars = safeNum(calculatedShares, 0) * stopRiskPerShare;
@@ -343,49 +351,46 @@ export function ActiveExecutionHeroCard({
             return (
           <div className="flex flex-col border-l border-slate-800/80 pl-3 gap-0.5">
             <span className="text-[11px] font-mono uppercase tracking-wider text-rose-400 font-semibold">
-              STOP (-1.0R)
+              STOP LOSS
             </span>
             <span className="text-2xl font-bold font-mono text-rose-400 tabular-nums">
-              Stop ${safeStop.toFixed(2)}
+              ${safeStop.toFixed(2)}
             </span>
             <span className="text-xs text-rose-400 font-mono tabular-nums font-semibold">
-              -${totalStopLossDollars.toFixed(2)} (-{stopLossPct.toFixed(2)}%)
-            </span>
-            <span className="text-xs text-slate-400 font-mono tabular-nums">
-              -${stopRiskPerShare.toFixed(2)} / sh
+              Max Loss: -${totalStopLossDollars.toFixed(2)} (-{stopLossPct.toFixed(2)}%)
             </span>
             <span className="sr-only">Stop Loss (1.0R) -${totalStopLossDollars.toFixed(2)}</span>
           </div>
             );
           })()}
 
-          {/* Col 3: Target 1 (1.5R) */}
+          {/* Col 3: Target 1 */}
           <div className="flex flex-col border-l border-slate-800/80 pl-3">
             <span className="text-[11px] font-mono uppercase tracking-wider text-emerald-400 font-semibold">
-              TARGET 1
+              TARGET 1 (50%)
             </span>
             <span className="text-2xl font-bold font-mono text-emerald-400 tabular-nums">
-              ${trade.target1.toFixed(2)}
+              ${safeTarget1.toFixed(2)}
             </span>
             <span className="text-xs font-mono text-emerald-300/80 tabular-nums">
-              +${plannedGain.toFixed(2)} Profit (50% Scale)
+              Profit: +${plannedGain.toFixed(2)}
             </span>
             <span className="sr-only">Target 1 (1.5R - 50%) +${plannedGain.toFixed(2)}</span>
           </div>
 
-          {/* Col 4: Position Sizing & Cash */}
+          {/* Col 4: Shares & Cost */}
           <div
-            className="flex flex-col border-l border-slate-800/80 pl-3 min-w-[110px] shrink-0 min-w-[120px] flex-shrink-0 text-right whitespace-nowrap"
+            className="flex flex-col border-l border-slate-800/80 pl-3 min-w-[120px] shrink-0 text-right whitespace-nowrap"
             data-testid={`hero-position-sizing-${trade.symbol}`}
           >
             <span className="text-[11px] font-mono uppercase tracking-wider text-amber-300 font-semibold">
-              POSITION SIZING
+              SHARES &amp; COST
             </span>
             <span className="text-2xl font-bold font-mono text-white tabular-nums whitespace-nowrap">
               {calculatedShares} {calculatedShares === 1 ? 'Share' : 'Shares'}
             </span>
             <span className="text-xs font-mono text-slate-300 whitespace-nowrap tabular-nums overflow-hidden text-ellipsis">
-              {`$${totalPositionCost.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Cash • ${equityPct}% Eq Risk`}
+              {`$${safeNum(totalPositionCost, 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} Cash • ${safeNum(equityPct, 0)}% of Acct`}
             </span>
             {/* Backward compatibility string for existing tests */}
             <span className="sr-only font-mono text-sm font-semibold text-neon-blue tabular-nums">
@@ -462,7 +467,7 @@ export function ActiveExecutionHeroCard({
               <button
                 type="button"
                 onClick={() => onDismiss(trade.symbol)}
-                className="bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-2 rounded-lg text-xs font-mono cursor-pointer transition-colors flex items-center gap-1"
+                className="bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-2 rounded-lg text-xs font-mono whitespace-nowrap cursor-pointer transition-colors flex items-center gap-1"
                 data-testid={`button-dismiss-hero-${trade.symbol}`}
                 title="[ PASS / CLEAR HERO ] Dismiss setup from hero dock"
               >
@@ -474,8 +479,8 @@ export function ActiveExecutionHeroCard({
 
           {/* Right edge: Inline Extended Targets (T2 / T3) */}
           <div className="flex items-center gap-2 text-xs text-slate-400 shrink-0 font-mono ml-auto" data-testid={`hero-runners-summary-${trade.symbol}`}>
-            <span>Target 2: ${trade.target2.toFixed(2)} | Target 3: ${t3Price.toFixed(2)}</span>
-            <span className="sr-only">T2: ${trade.target2.toFixed(2)} | T3: ${t3Price.toFixed(2)}</span>
+            <span>Target 2: ${safeTarget2.toFixed(2)} | Target 3: ${t3Price.toFixed(2)}</span>
+            <span className="sr-only">T2: ${safeTarget2.toFixed(2)} | T3: ${t3Price.toFixed(2)}</span>
           </div>
         </div>
       </div>
@@ -586,13 +591,59 @@ export function ActiveExecutionHeroCard({
                 </div>
               </div>
 
+              {/* 4-Step Interactive Fidelity Checklist */}
+              <div
+                className="rounded-xl border border-emerald-500/40 bg-slate-950/85 p-3 space-y-2 text-xs font-mono"
+                data-testid={`hero-fidelity-checklist-${trade.symbol}`}
+              >
+                <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-300 border-b border-slate-800 pb-1.5">
+                  Interactive Fidelity Checklist
+                </div>
+                {[
+                  {
+                    step: 1,
+                    label: `1. Confirm live price ($${safeNum(livePrice, 0).toFixed(2)}) is under Max Chase ($${maxChasePrice.toFixed(2)})`,
+                  },
+                  {
+                    step: 2,
+                    label: `2. Fidelity: ${orderActionLabel} ${effectiveShares} ${trade.symbol} @ $${safeEntry.toFixed(2)} (DAY)`,
+                  },
+                  {
+                    step: 3,
+                    label: `3. After fill → Conditional OCO: SELL LIMIT @ $${safeTarget1.toFixed(2)} | SELL STOP @ $${safeStop.toFixed(2)} (GTC)`,
+                  },
+                  {
+                    step: 4,
+                    label: `4. Click [ ✓ Log Trade ] to track in My Trades`,
+                  },
+                ].map((item) => {
+                  const checked = Boolean(checkedSteps[item.step]);
+                  return (
+                    <label
+                      key={item.step}
+                      className={`flex items-start gap-2 p-1.5 rounded cursor-pointer transition-colors ${
+                        checked ? "bg-emerald-950/35 text-emerald-300 line-through opacity-80" : "hover:bg-slate-900 text-slate-200"
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleChecklistStep(item.step)}
+                        className="mt-0.5 accent-emerald-500 cursor-pointer"
+                      />
+                      <span>{item.label}</span>
+                    </label>
+                  );
+                })}
+              </div>
+
               {/* Beginner-Friendly Step-by-Step Action Engine */}
               <StepByStepActionChecklist
                 symbol={trade.symbol}
-                triggerPrice={trade.entryPrice}
-                entryPrice={trade.entryPrice}
-                stopLoss={trade.stopLoss}
-                target1={trade.target1}
+                triggerPrice={safeEntry}
+                entryPrice={safeEntry}
+                stopLoss={safeStop}
+                target1={safeTarget1}
                 is1hClosed={true}
                 isArmed={isExecuting}
                 isFilled={false}

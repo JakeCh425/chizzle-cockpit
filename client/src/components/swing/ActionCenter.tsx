@@ -2779,12 +2779,22 @@ function ActionCenterInner() {
   }, [rawPendingSymbolsKey, imminentTickersKey, getStaticProximityForSetup]);
 
   // Strict Catch-All Partitioning:
-  // Every tracked ticker belongs to READY TO TRADE, PASSED & WATCHING, or PENDING & WAITING.
-  // Sort pendingSetups strictly by Math.abs(distanceToEntryPercent) ascending (closest first).
+  // Sort pendingSetups by: 1) In-Zone first (<= 0.75%), 2) Quality Grade (A+ > A > B), 3) Distance to Buy ascending.
   const pendingSetups = useMemo(() => {
-    return [...rawPendingWaiting].sort(
-      (a, b) => getProximityForSetup(a) - getProximityForSetup(b)
-    );
+    const gradeRank = (item: any): number => {
+      const g = item?.qualityGrade ?? item?.d?.qualityGrade;
+      return g === "A+" ? 0 : g === "A" ? 1 : 2;
+    };
+    return [...rawPendingWaiting].sort((a, b) => {
+      const proxA = getProximityForSetup(a);
+      const proxB = getProximityForSetup(b);
+      const inZoneA = proxA <= 0.75 ? 0 : 1;
+      const inZoneB = proxB <= 0.75 ? 0 : 1;
+      if (inZoneA !== inZoneB) return inZoneA - inZoneB;
+      const rankDiff = gradeRank(a) - gradeRank(b);
+      if (rankDiff !== 0) return rankDiff;
+      return proxA - proxB;
+    });
   }, [rawPendingWaiting, getProximityForSetup]);
 
   const generalLoud = pendingSetups;

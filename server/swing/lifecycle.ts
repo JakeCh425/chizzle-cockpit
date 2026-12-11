@@ -9,7 +9,7 @@ import {
   FORMING_WARNING, GAP_RISK_WARNING, pickPrimary,
   STATUS_PRIORITY, CARD_GRADES,
   dataVerifyLabel,
-  type CardGrade, type DataHealth, type DataStatus, type PriceZone, type SetupStatus, type SetupType, type SwingDecision, type SwingSettings,
+  type CardGrade, type DataHealth, type DataStatus, type LastCheckSummary, type PriceZone, type SetupStatus, type SetupType, type SwingDecision, type SwingSettings,
   type StructureLevel,
 } from "@shared/swingDecision";
 import { planTargetsFor } from "@shared/practicePlan";
@@ -891,7 +891,149 @@ function finish(c: Ctx, d: SwingDecision, candidates: Candidate[], detections: D
     mismatch: d.dataMismatchReason, finalStatus: d.setupStatus, grade: d.cardGrade, reason,
   };
   d.planTargets = planTargetsFor(d, c.s.targetDefault); // same entry/stop snapshot; readiness untouched
+  applyQualityMetrics(c, d);
+  if (d.setupStatus === "READY_TO_TRADE") {
+    lastCheckSummaryMap.delete(c.sym);
+    d.lastCheckSummary = null;
+  } else {
+    const summary = buildLastCheckSummary(c, d);
+    lastCheckSummaryMap.set(c.sym, summary);
+    d.lastCheckSummary = summary;
+  }
   return { decision: d, candidates, detections, log };
+}
+
+let cachedSpy20dReturn: number | null = null;
+
+function compute20dReturnPct(dailyBars: SwingBar[]): number | null {
+  if (dailyBars.length < 21) return null;
+  const recent = dailyBars[dailyBars.length - 1];
+  const base = dailyBars[dailyBars.length - 21];
+  if (!recent || !base || !(base.c > 0)) return null;
+  return ((recent.c - base.c) / base.c) * 100;
+}
+
+function applyQualityMetrics(c: Ctx, d: SwingDecision): void {
+  const dailyBars = c.closedDaily.length >= 21 ? c.closedDaily : c.daily;
+  const ticker20d = compute20dReturnPct(dailyBars);
+  if (c.sym === "SPY" && ticker20d != null) {
+    cachedSpy20dReturn = ticker20d;
+  }
+
+  const rsVsSpy =
+    ticker20d != null && cachedSpy20dReturn != null
+      ? r2(ticker20d - cachedSpy20dReturn)
+      : null;
+  const isRsLeader = c.sym !== "SPY" && rsVsSpy != null && rsVsSpy > 0;
+
+  let rvol1h: number | null = null;
+  const volBars = c.h1.filter((b) => typeof b.v === "number" && b.v > 0);
+  if (volBars.length >= 2) {
+    const currentBar = volBars[volBars.length - 1];
+    const prior = volBars.slice(Math.max(0, volBars.length - 21), volBars.length - 1);
+    if (prior.length > 0) {
+      const avgVol = prior.reduce((sum, b) => sum + (b.v ?? 0), 0) / prior.length;
+      if (avgVol > 0 && currentBar.v != null) {
+        rvol1h = r2(currentBar.v / avgVol);
+      }
+    }
+  }
+
+  const cleanSmaStack =
+    d.sma20 != null && d.sma50 != null
+      ? d.sma20 > d.sma50
+      : !d.hasHardBlock && c.dailyS.regime !== "RED";
+  const highRvol = rvol1h != null && rvol1h >= 1.2;
+
+  let qualityGrade: "A+" | "A" | "B" = "B";
+  if (isRsLeader && highRvol && cleanSmaStack) {
+    qualityGrade = "A+";
+  } else if ((isRsLeader || highRvol) && cleanSmaStack) {
+    qualityGrade = "A";
+  }
+
+  const qualityLabel =
+    qualityGrade === "A+"
+      ? isRsLeader
+        ? "A+ LEADER"
+        : "A+ SETUP"
+      : qualityGrade === "A"
+        ? isRsLeader
+          ? "A LEADER"
+          : "A SETUP"
+        : "B SETUP";
+
+  d.qualityGrade = qualityGrade;
+  d.qualityLabel = qualityLabel;
+  d.rsVsSpy = rsVsSpy;
+  d.isRsLeader = isRsLeader;
+  d.rvol1h = rvol1h;
+}
+
+const lastCheckSummaryMap = new Map<string, LastCheckSummary>();
+export function getLastCheckSummary(symbol: string): LastCheckSummary | null {
+  return lastCheckSummaryMap.get(symbol.toUpperCase()) ?? null;
+}
+
+function fmtCTTimeOnly(sec: number): string {
+  return (
+    new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/Chicago",
+      hour: "numeric",
+      minute: "2-digit",
+      hour12: true,
+    }).format(new Date(sec * 1000)) + " CT"
+  );
+}
+
+function next1HCloseLabel(nowSec: number): string {
+  const parts = chicago(nowSec);
+  const rthCloses = [9 * 60 + 30, 10 * 60 + 30, 11 * 60 + 30, 12 * 60 + 30, 13 * 60 + 30, 14 * 60 + 30, 15 * 60];
+  if (parts.weekday >= 1 && parts.weekday <= 5) {
+    const nextMin = rthCloses.find((m) => m > parts.minutes);
+    if (nextMin != null) {
+      return fmtCTTimeOnly(chicagoTs(parts.ymd, nextMin));
+    }
+  }
+  return "9:30 AM CT (next session)";
+}
+
+function buildLastCheckSummary(c: Ctx, d: SwingDecision): LastCheckSummary {
+  const lastBar = c.closed1h[c.closed1h.length - 1];
+  const checkedAt = fmtCTTimeOnly(lastBar?.end ?? c.E.now);
+  const triggerPx = d.entryPrice ?? d.currentTrigger ?? d.originalTrigger ?? c.supportPx ?? 0;
+  const nextClose = next1HCloseLabel(c.E.now);
+  const htfBlocked = Boolean(d.hasHardBlock || d.isStandbyDay || c.weekly.regime === "RED" || c.dailyS.regime === "RED");
+  const isRedBar = Boolean(lastBar && lastBar.c < lastBar.o);
+  const closedBelowTrigger = Boolean(lastBar && triggerPx > 0 && lastBar.c <= triggerPx);
+
+  let reason = d.whyNotReady?.[0] || "Waiting for 1H candle confirmation";
+  let tip = "Tip: Waiting for candle confirmation prevents entering early on fake intraday bounces.";
+
+  if (htfBlocked) {
+    reason = "Higher-timeframe trend blocked (4H/Daily trend bearish)";
+    tip = "Tip: Trading against the higher-timeframe trend lowers win rate — standing down protects your account.";
+  } else if (isRedBar && lastBar) {
+    reason = `1H candle closed RED ($${lastBar.c.toFixed(2)} < Open $${lastBar.o.toFixed(2)})`;
+    tip = "Tip: Waiting for a green close keeps you from catching a falling knife while sellers are still in control.";
+  } else if (closedBelowTrigger && lastBar && triggerPx > 0) {
+    reason = `Closed below support ($${lastBar.c.toFixed(2)} vs $${triggerPx.toFixed(2)})`;
+    tip = "Tip: Waiting for a close back above support ensures buyers are defending the level before you risk capital.";
+  } else if (d.setupStatus === "WATCH_EXTENDED") {
+    reason = `Price is extended above buy zone ($${triggerPx.toFixed(2)})`;
+    tip = "Tip: Buying too high above support gives you a worse stop loss — waiting for a pullback protects your reward-to-risk.";
+  } else if (d.dataStatus === "DELAYED" || d.dataStatus === "STALE") {
+    reason = "Live quote is delayed or stale — waiting for fresh price check";
+    tip = "Tip: Confirming with a fresh live quote ensures you never enter on outdated prices.";
+  }
+
+  const waitingFor = htfBlocked
+    ? `Needs higher-timeframe trend to turn bullish before ${nextClose}`
+    : triggerPx > 0
+      ? `Needs a green 1H close above $${triggerPx.toFixed(2)} at ${nextClose}`
+      : `Needs a green 1H close at ${nextClose}`;
+
+  return { checkedAt, reason, waitingFor, tip };
 }
 
 /** Do Today wording (§K) derived only from the decision. */

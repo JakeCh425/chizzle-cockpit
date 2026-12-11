@@ -178,6 +178,24 @@ export interface SwingDecision {
   chart?: ChartOverlay;
   // Data-status rules v2 — additive provenance for the Data Status banner / verify card.
   dataHealth?: DataHealth;
+  // Server-RAM 1H close denial summary for beginner-friendly PendingRow display
+  lastCheckSummary?: LastCheckSummary | null;
+  // Setup Quality Score (RS vs SPY + 1H RVOL + Clean SMA stack)
+  qualityGrade?: "A+" | "A" | "B";
+  qualityLabel?: string;
+  rsVsSpy?: number | null;
+  isRsLeader?: boolean;
+  rvol1h?: number | null;
+  // 5-Day Earnings Shield
+  daysToEarnings?: number | null;
+  earningsShield?: boolean;
+}
+
+export interface LastCheckSummary {
+  checkedAt: string;
+  reason: string;
+  waitingFor: string;
+  tip: string;
 }
 
 export interface DataHealth {

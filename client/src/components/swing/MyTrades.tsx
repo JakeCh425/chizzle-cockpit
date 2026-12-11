@@ -69,13 +69,29 @@ function TradeRow({ t, price, compact }: { t: SwingTrade; price: number | null; 
     finally { setBusy(false); }
   };
   const closed = t.status === "CLOSED" || t.status === "CANCELLED";
+  const isBreakevenRunner = t.status === "ACTIVE" && (Math.abs(t.stop - (t.fillPrice ?? t.entry)) < 0.01 || (t.notes ?? "").includes("T1_HIT_50_SOLD"));
+  const entryPx = t.fillPrice ?? t.entry;
+  const halfShares = t.shares >= 2 ? Math.floor(t.shares / 2) : +(t.shares * 0.5).toFixed(2);
+  const remainingShares = Math.max(0.01, +(t.shares - halfShares).toFixed(2));
+  const lockedT1Pnl = +((t.t1 - entryPx) * halfShares).toFixed(2);
+  const handleTarget1Hit = () =>
+    run(
+      () =>
+        tradeApi.edit(t.id, {
+          stop: +entryPx.toFixed(2),
+          shares: remainingShares,
+          reason: "Target 1 Hit — 50% Sold, Stop moved to Breakeven",
+          notes: `${t.notes ? t.notes + " | " : ""}T1_HIT_50_SOLD (+$${lockedT1Pnl.toFixed(2)} realized on ${halfShares} sh)`,
+        }),
+      "Target 1 Hit (50% Sold)"
+    );
   return (
     <div className={`rounded-sm border ${t.status === "ACTIVE" ? "border-signal-green/40" : t.status === "ARMED" ? "border-neon-blue/40" : "border-ink-line/60"} bg-ink-black/40 p-2 space-y-1.5`} data-testid={`row-trade-${t.id}`}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] font-mono">
         <span className="font-display tracking-widest text-soft-white">{t.symbol}</span>
         <StatusBadge status={t.status} />
         <span className="text-slate-gray text-[10px]">#{t.id}{t.timeframe ? ` · ${t.timeframe}` : ""}{t.setupType ? ` · ${t.setupType}` : ""}</span>
-        <span>E {px(t.entry)}</span><span>S {px(t.stop)}</span><span>T1 {px(t.t1)}</span>{t.t2 != null && <span>T2 {px(t.t2)}</span>}
+        <span>E {px(t.entry)}</span><span>S {isBreakevenRunner ? <strong className="text-emerald-300">BREAKEVEN ({px(entryPx)})</strong> : px(t.stop)}</span><span>T1 {px(t.t1)}</span>{t.t2 != null && <span>T2 {px(t.t2)}</span>}
         <span>{t.shares} sh · risk {usd(t.riskDollars)}{t.rrT1 != null ? ` · ${t.rrT1}R` : ""}</span>
         {t.status === "ACTIVE" && <span className="text-signal-green">filled {px(t.fillPrice)}</span>}
         {price != null && !closed && <span className="text-slate-gray">now {px(price)}{uR != null ? <span className={uR >= 0 ? " text-signal-green" : " text-signal-red"}> · {uR >= 0 ? "+" : ""}{uR}R</span> : null}</span>}
@@ -85,10 +101,25 @@ function TradeRow({ t, price, compact }: { t: SwingTrade; price: number | null; 
         <span className="ml-auto text-[10px] text-slate-gray">{t.status === "CLOSED" && t.closedAt ? `closed ${fmtCT(t.closedAt)}` : t.status === "CANCELLED" && t.cancelledAt ? `cancelled ${fmtCT(t.cancelledAt)}` : `armed ${fmtCT(t.armedAt)}`}</span>
       </div>
       {!compact && t.notes && <div className="text-[11px] text-slate-gray">{t.notes}</div>}
+      {isBreakevenRunner && (
+        <div className="rounded border border-emerald-500/40 bg-emerald-950/30 px-2.5 py-1.5 text-[11px] font-mono text-emerald-300">
+          Update OCO Stop to ${entryPx.toFixed(2)} (Risk-Free Runner — Trail 10-EMA)
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-1.5">
         {!closed && <button className={btn} onClick={() => openTradeDialog({ mode: "edit", trade: t })} data-testid={`button-trade-edit-${t.id}`}><Pencil className="w-3 h-3" /> Edit</button>}
         {t.status === "ARMED" && <button className={btn} onClick={() => setMode(mode === "fill" ? null : "fill")} data-testid={`button-trade-fill-${t.id}`}>Mark filled</button>}
         {t.status === "ARMED" && <button className={btn} onClick={() => setMode(mode === "cancel" ? null : "cancel")} data-testid={`button-trade-cancel-${t.id}`}>Cancel plan</button>}
+        {t.status === "ACTIVE" && !isBreakevenRunner && (
+          <button
+            className={btn + " border-emerald-500/60 text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 whitespace-nowrap"}
+            disabled={busy}
+            onClick={handleTarget1Hit}
+            data-testid={`button-trade-t1-hit-${t.id}`}
+          >
+            [ ✓ Target 1 Hit (50% Sold) ]
+          </button>
+        )}
         {t.status === "ACTIVE" && <button className={btn} onClick={() => setMode(mode === "close" ? null : "close")} data-testid={`button-trade-close-${t.id}`}>Record close</button>}
         <button className={btn} onClick={() => setMode(mode === "history" ? null : "history")} data-testid={`button-trade-history-${t.id}`}><History className="w-3 h-3" /> History</button>
       </div>

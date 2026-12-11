@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { motion } from "framer-motion";
-import { Activity, Shield, Crosshair, Info, Sparkles, Zap } from "lucide-react";
+import { Activity, ChevronDown, ChevronUp, Sparkles, Zap } from "lucide-react";
 import type { SwingDecision } from "@shared/swingDecision";
 import { formatCurrency } from "./AIExecutionEngine";
 import {
@@ -73,6 +73,8 @@ export const PendingRow = React.memo(function PendingRow({
   const [rawCapital, setRawCapital] = useState<string>(() => String(setup.allocatedCapital || 1000));
   const [shareModeOverride, setShareModeOverride] = useState<"auto" | "whole" | "fractional">("auto");
   const [sizingMode, setSizingMode] = useState<SizingMode>("risk_cap");
+  const [isDetailsExpanded, setIsDetailsExpanded] = useState(false);
+  const [earningsOverridden, setEarningsOverridden] = useState(false);
   const recommendation = useMemo(
     () => getRecommendedRiskPct({ macroRegime: (macroRegime as MacroRegime) ?? null, setup: d }),
     [macroRegime, d]
@@ -279,16 +281,20 @@ export const PendingRow = React.memo(function PendingRow({
     ? "animate-pulse border border-amber-400 text-amber-200 bg-amber-500/20 font-bold"
     : proxTheme.badgeClass;
   const activeBadgeLabel = isBlockedStage
-    ? stageTheme.label
+    ? "Trend Blocked — Stand Down"
     : isExtendedPastT1
-    ? "EXTENDED / MISSED"
+    ? "Too High — Wait for Pullback"
     : proxTheme.tier === "IN_ZONE" && !countdown.isMarketOpen
-    ? "🌙 MARKET CLOSED • RESUMES NEXT SESSION (8:30 AM CT)"
+    ? "Market Closed • Resumes 8:30 AM CT"
     : proxTheme.tier === "IN_ZONE"
-    ? `🔥 HIT ENTRY @ ${touchedAtLabel} • AWAITING 1H CLOSE (${countdown.formatted})`
-    : proxTheme.label;
+    ? `Waiting for 1H Green Close (${countdown.formatted})`
+    : proxTheme.tier === "APPROACHING"
+    ? "Approaching Buy Zone"
+    : "Watching Pullback";
 
   const activeLifecycleStep = stage === "READY" ? 3 : !isBlockedStage && !isExtendedPastT1 && proxTheme.tier === "IN_ZONE" ? 2 : 1;
+
+  const checkSummary = (d as any).lastCheckSummary ?? (setup as any).lastCheckSummary ?? null;
 
   return (
     <div
@@ -323,11 +329,29 @@ export const PendingRow = React.memo(function PendingRow({
             <span className={`${cardTypo.tickerClass} font-black tracking-widest text-white`}>{d.symbol}</span>
           </div>
           <div className="flex flex-col min-w-0">
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 flex-wrap">
               <Activity className="w-4 h-4 text-slate-400 shrink-0" />
               <span className={`text-slate-100 font-mono tabular-nums ${cardTypo.priceClass} font-bold leading-tight`}>
                 {formatCurrency(effectivePrice)}
               </span>
+              {(() => {
+                const grade = (d as any).qualityGrade ?? (setup as any).qualityGrade ?? "B";
+                const label = (d as any).qualityLabel ?? (setup as any).qualityLabel ?? (grade === "A+" ? "A+ LEADER" : grade === "A" ? "A SETUP" : "B SETUP");
+                const gradeCls =
+                  grade === "A+"
+                    ? "bg-emerald-500/20 border-emerald-400/60 text-emerald-300"
+                    : grade === "A"
+                    ? "bg-cyan-500/20 border-cyan-400/60 text-cyan-300"
+                    : "bg-slate-800 border-slate-600 text-slate-300";
+                return (
+                  <span
+                    className={`px-1.5 py-0.5 rounded border text-[10px] font-mono font-bold uppercase whitespace-nowrap ${gradeCls}`}
+                    data-testid={`badge-quality-grade-${d.symbol}`}
+                  >
+                    {label}
+                  </span>
+                );
+              })()}
             </div>
             <div
               className={`flex items-center gap-1 ${cardTypo.labelClass} text-slate-400 font-mono shrink-0`}
@@ -336,46 +360,93 @@ export const PendingRow = React.memo(function PendingRow({
               <span className={`w-1.5 h-1.5 rounded-full ${isBlockedStage ? stageTheme.dotClass : proxTheme.barFill}`} />
               <span>Updated {rowTimestamp} CT</span>
             </div>
-            {!["SPY", "QQQ", "SMH", "XLV", "XLE", "XLI", "XLF", "IWM", "DIA"].includes((d.symbol || "").toUpperCase()) &&
-              (Boolean((d as any).earningsWithin48h) || ((d as any).hoursToEarnings != null && Number((d as any).hoursToEarnings) <= 48)) && (
-              <span
-                className="mt-1 inline-flex w-fit px-2 py-0.5 rounded bg-rose-500/20 border border-rose-500/60 text-rose-300 text-[10px] font-mono font-bold uppercase"
-                data-testid={`badge-earnings-guard-${d.symbol}`}
-              >
-                [ ⚠️ EARNINGS IN &lt;48H — HIGH GAP RISK ]
-              </span>
-            )}
+            {(() => {
+              const isEtf = ["SPY", "QQQ", "SMH", "XLV", "XLE", "XLI", "XLF", "IWM", "DIA"].includes((d.symbol || "").toUpperCase());
+              const daysToEarn = (d as any).daysToEarnings ?? (setup as any).daysToEarnings;
+              const hrsToEarn = (d as any).hoursToEarnings ?? (setup as any).hoursToEarnings;
+              const shieldActive =
+                !isEtf &&
+                (Boolean((d as any).earningsShield) ||
+                  Boolean((d as any).earningsWithin48h) ||
+                  (daysToEarn != null && Number(daysToEarn) <= 5) ||
+                  (hrsToEarn != null && Number(hrsToEarn) <= 120));
+              if (!shieldActive) return null;
+              const dayText =
+                daysToEarn != null
+                  ? `${Math.max(0, Number(daysToEarn))} ${Number(daysToEarn) === 1 ? "DAY" : "DAYS"}`
+                  : hrsToEarn != null
+                  ? `${Math.max(1, Math.ceil(Number(hrsToEarn) / 24))} DAYS`
+                  : "<5 DAYS";
+              return (
+                <div className="mt-1 flex items-center gap-1.5 flex-wrap">
+                  <span
+                    className="inline-flex w-fit px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/60 text-amber-300 text-[10px] font-mono font-bold uppercase whitespace-nowrap"
+                    data-testid={`badge-earnings-guard-${d.symbol}`}
+                  >
+                    ⚠️ EARNINGS IN {dayText}
+                  </span>
+                  {!earningsOverridden ? (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setEarningsOverridden(true);
+                        fetch(`/api/swing/earnings-override/${encodeURIComponent(d.symbol)}`, {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ override: true }),
+                        }).catch(() => {});
+                      }}
+                      className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-[10px] font-mono font-bold cursor-pointer whitespace-nowrap"
+                      data-testid={`button-override-earnings-${d.symbol}`}
+                    >
+                      [ Override ]
+                    </button>
+                  ) : (
+                    <span className="text-[10px] font-mono text-emerald-300">[ Overridden ]</span>
+                  )}
+                </div>
+              );
+            })()}
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
           <div
-            className={`inline-flex w-fit px-2 py-0.5 rounded text-xs font-mono tracking-wider uppercase ${activeBadgeClass}`}
+            className={`inline-flex w-fit px-2.5 py-1 rounded text-xs font-mono tracking-wider uppercase ${activeBadgeClass}`}
             data-testid={`badge-readiness-status-${d.symbol}`}
           >
             <span>{activeBadgeLabel}</span>
           </div>
-          {proxTheme.tier === "IN_ZONE" && countdown.isMarketOpen && !hasClosed1HReversal && (
-            <div className="text-[11px] font-mono text-amber-300/90">
-              {last1HClosedRed
-                ? `Last 1H closed red — awaiting green 1H bounce (next check in ${countdown.minutes}m ${String(countdown.seconds).padStart(2, "0")}s)`
-                : `Awaiting green 1H candle close (next check in ${countdown.minutes}m ${String(countdown.seconds).padStart(2, "0")}s)`}
-            </div>
-          )}
-          {isCloseToEntry && (
-            <span
-              className="inline-flex px-2 py-0.5 rounded bg-amber-400/20 border border-amber-400/70 text-[10px] font-mono font-black text-amber-300 uppercase tracking-wider"
-              data-testid={`badge-close-to-entry-${d.symbol}`}
-            >
-              [ 🔥 CLOSE TO ENTRY: {proximity.toFixed(1)}% ]
-            </span>
-          )}
-          {hasMacroCaution && (
-            <span className="inline-flex px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-400/40 text-[10px] font-mono font-bold text-amber-300 uppercase">
-              Macro Caution
-            </span>
-          )}
         </div>
+
+        {(checkSummary || (proxTheme.tier === "IN_ZONE" && !hasClosed1HReversal)) && (
+          <div
+            className="rounded-lg bg-slate-900/75 border border-slate-800/90 px-2.5 py-2 text-[11px] font-mono space-y-1 text-slate-300"
+            data-testid={`last-check-summary-${d.symbol}`}
+          >
+            <div className="text-amber-300 font-semibold">
+              Last 1H Check ({checkSummary?.checkedAt || touchedAtLabel}):{" "}
+              <span className="text-slate-200 font-normal">
+                {checkSummary?.reason ||
+                  (last1HClosedRed
+                    ? "1H candle closed RED — sellers still in control"
+                    : `Waiting for a green 1H close above $${safeNum(entryPrice, 0).toFixed(2)}`)}
+              </span>
+            </div>
+            <div className="text-cyan-300/90">
+              Waiting for:{" "}
+              <span className="text-slate-200">
+                {checkSummary?.waitingFor ||
+                  `Green 1H close above $${safeNum(entryPrice, 0).toFixed(2)} (${countdown.isMarketOpen ? `in ${countdown.minutes}m ${String(countdown.seconds).padStart(2, "0")}s` : "next session 8:30 AM CT"})`}
+              </span>
+            </div>
+            <div className="text-slate-400 italic">
+              {checkSummary?.tip ||
+                "Tip: Waiting for a green close keeps you from catching a falling knife while sellers are still in control."}
+            </div>
+          </div>
+        )}
 
         <div className="text-[11px] font-mono text-slate-300 tabular-nums">
           Distance to Buy: {proximity < 100 ? `${proximity.toFixed(1)}% away` : "Scanning"}
@@ -506,32 +577,16 @@ export const PendingRow = React.memo(function PendingRow({
           <div className="flex flex-wrap items-center gap-3 font-mono text-xs tabular-nums">
             <span>
               <span className="text-slate-400 uppercase">SHARES </span>
-              <strong className="text-white text-sm">{math.shares} sh</strong>
+              <strong className="text-white text-sm">{safeNum(math.shares, 0)} sh</strong>
             </span>
             <span>
-              <span className="text-slate-400 uppercase">ALLOCATED </span>
-              <strong className="text-cyan-300">${math.actualCapitalDeployed.toFixed(2)}</strong>
+              <span className="text-slate-400 uppercase">COST </span>
+              <strong className="text-cyan-300">${safeNum(math.actualCapitalDeployed, 0).toFixed(2)}</strong>
             </span>
-            <span
-              className={`text-[11px] font-mono border px-2 py-0.5 rounded ${riskBadgeColor}`}
-              data-testid={`badge-risk-clamped-${d.symbol}`}
-            >
-              🛡️ {activeRiskLabel} Max Loss (${math.maxRiskBudget.toFixed(2)} Max)
-            </span>
-            {sizingMode === "risk_cap" && math.isRiskClamped && (
-              <span className="text-[11px] font-mono text-amber-300">
-                Using ${math.actualCapitalDeployed.toFixed(0)} of ${numericCapital.toLocaleString()} (${math.totalRisk.toFixed(2)} risk)
-              </span>
-            )}
-            {sizingMode === "capital" && math.exceedsRiskCap && (
-              <span className="text-[11px] font-mono font-bold text-amber-300">
-                ⚠️ Exceeds {activeRiskLabel} Max Loss
-              </span>
-            )}
             <span>
-              <span className="text-slate-400 uppercase">1R RISK </span>
-              <strong className="text-emerald-400">
-                -${math.totalRisk.toFixed(2)} ({math.equityRiskPct.toFixed(2)}% Eq)
+              <span className="text-slate-400 uppercase">MAX LOSS </span>
+              <strong className="text-rose-400">
+                -${safeNum(math.totalRisk, 0).toFixed(2)}
               </strong>
             </span>
           </div>
@@ -543,59 +598,50 @@ export const PendingRow = React.memo(function PendingRow({
           </div>
         )}
 
-        {/* Entry / Stop + Distinct Color-Coded 3-Column Target Strip */}
+        {/* Buy Price / Stop Loss + Distinct Color-Coded 3-Column Target Strip */}
         {(() => {
           const safeEntryPx = safeNum(math.entryPrice, 0);
           const safeStopPx = safeNum(math.stopLoss, 0);
           const stopRiskPerShare = Math.max(0, safeEntryPx - safeStopPx);
           const totalStopLossDollars = safeNum(math.shares, 0) * stopRiskPerShare;
           const stopLossPct = safeEntryPx > 0 ? (stopRiskPerShare / safeEntryPx) * 100 : 0;
+          const t1Px = safeNum(math.target1_5R, 0);
+          const t2Px = safeNum(math.target2_0R, 0);
+          const t3Px = safeNum(math.target3_0R, 0);
           return (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5" style={cardTypo.fontStyle}>
           <div className="flex flex-col p-3 rounded-lg bg-slate-900/70 border border-slate-800/80 gap-0.5">
-            <span className={`${cardTypo.labelClass} font-bold text-slate-400 uppercase tracking-wider`}>Entry / Stop</span>
+            <span className={`${cardTypo.labelClass} font-bold text-slate-400 uppercase tracking-wider`}>Buy Price / Stop</span>
             <span className={`${cardTypo.priceClass} tabular-nums ${PRICE_COLOR_CLASSES.entry}`}>${safeEntryPx.toFixed(2)}</span>
             <span className={`text-xs tabular-nums font-bold ${PRICE_COLOR_CLASSES.stop}`}>
-              Stop ${safeStopPx.toFixed(2)}
+              Stop Loss ${safeStopPx.toFixed(2)}
             </span>
             <span className="text-xs text-rose-400 font-mono tabular-nums font-semibold">
-              -${totalStopLossDollars.toFixed(2)} (-{stopLossPct.toFixed(2)}%)
-            </span>
-            <span className="text-xs text-slate-400 font-mono tabular-nums">
-              -${stopRiskPerShare.toFixed(2)} / sh
+              Max Loss: -${totalStopLossDollars.toFixed(2)} (-{stopLossPct.toFixed(2)}%)
             </span>
           </div>
 
           <div className="flex flex-col bg-cyan-950/25 border border-cyan-500/40 rounded-lg p-3 gap-0.5">
-            <span className={`${cardTypo.labelClass} text-cyan-300 font-bold uppercase tracking-wider`}>🎯 Target 1 (50%)</span>
-            <span className={`${cardTypo.priceClass} font-bold font-mono tabular-nums text-white`}>${math.target1_5R.toFixed(2)}</span>
+            <span className={`${cardTypo.labelClass} text-cyan-300 font-bold uppercase tracking-wider`}>Target 1 (50%)</span>
+            <span className={`${cardTypo.priceClass} font-bold font-mono tabular-nums text-white`}>${t1Px.toFixed(2)}</span>
             <span className="text-xs text-cyan-300 font-mono font-bold tabular-nums">
-              +${math.profit1_5.toFixed(2)} (+{math.targetPct1_5.toFixed(2)}%)
-            </span>
-            <span className="text-[11px] font-mono tabular-nums text-cyan-300/80">
-              ROC: +{math.roc1_5.toFixed(2)}%
+              Profit: +${safeNum(math.profit1_5, 0).toFixed(2)} (+{safeNum(math.targetPct1_5, 0).toFixed(2)}%)
             </span>
           </div>
 
           <div className="flex flex-col bg-emerald-950/25 border border-emerald-500/40 rounded-lg p-3 gap-0.5">
-            <span className={`${cardTypo.labelClass} text-emerald-300 font-bold uppercase tracking-wider`}>💰 Target 2</span>
-            <span className={`${cardTypo.priceClass} font-bold font-mono tabular-nums text-white`}>${math.target2_0R.toFixed(2)}</span>
+            <span className={`${cardTypo.labelClass} text-emerald-300 font-bold uppercase tracking-wider`}>Target 2</span>
+            <span className={`${cardTypo.priceClass} font-bold font-mono tabular-nums text-white`}>${t2Px.toFixed(2)}</span>
             <span className="text-xs text-emerald-400 font-mono font-bold tabular-nums">
-              +${math.profit2_0.toFixed(2)} (+{math.targetPct2_0.toFixed(2)}%)
-            </span>
-            <span className="text-[11px] font-mono tabular-nums text-emerald-300/80">
-              ROC: +{math.roc2_0.toFixed(2)}%
+              Profit: +${safeNum(math.profit2_0, 0).toFixed(2)} (+{safeNum(math.targetPct2_0, 0).toFixed(2)}%)
             </span>
           </div>
 
           <div className="flex flex-col bg-violet-950/25 border border-violet-500/40 rounded-lg p-3 gap-0.5">
-            <span className={`${cardTypo.labelClass} text-violet-300 font-bold uppercase tracking-wider`}>🚀 Target 3</span>
-            <span className={`${cardTypo.priceClass} font-bold font-mono tabular-nums text-white`}>${math.target3_0R.toFixed(2)}</span>
+            <span className={`${cardTypo.labelClass} text-violet-300 font-bold uppercase tracking-wider`}>Target 3</span>
+            <span className={`${cardTypo.priceClass} font-bold font-mono tabular-nums text-white`}>${t3Px.toFixed(2)}</span>
             <span className="text-xs text-violet-300 font-mono font-bold tabular-nums">
-              +${math.profit3_0.toFixed(2)} (+{math.targetPct3_0.toFixed(2)}%)
-            </span>
-            <span className="text-[11px] font-mono tabular-nums text-violet-300/80">
-              ROC: +{math.roc3_0.toFixed(2)}%
+              Profit: +${safeNum(math.profit3_0, 0).toFixed(2)} (+{safeNum(math.targetPct3_0, 0).toFixed(2)}%)
             </span>
           </div>
         </div>
@@ -636,43 +682,13 @@ export const PendingRow = React.memo(function PendingRow({
                   e.stopPropagation();
                   onView1HChart(d.symbol);
                 }}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 hover:text-cyan-200 transition-colors text-xs font-mono font-bold cursor-pointer shadow-sm shrink-0"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 hover:text-cyan-200 transition-colors text-xs font-mono font-bold cursor-pointer shadow-sm whitespace-nowrap shrink-0"
                 data-testid={`button-view-1h-chart-${d.symbol}`}
                 title={`Open ${d.symbol} on 1H timeframe in Wealth Studio`}
               >
                 <span>[ 📈 View 1H Chart ]</span>
               </button>
             )}
-
-            {/* Clean Hover Tooltip (Lucide Info Icon) */}
-            <div
-              className="relative group/tip bg-slate-900 border border-slate-700 text-slate-300 text-xs font-mono px-3 py-1.5 rounded-lg flex items-center gap-2 cursor-pointer shadow-sm hover:border-cyan-500/50"
-              data-testid={`badge-waiting-ai-tip-${d.symbol}`}
-              title={aiTip}
-            >
-              <Info className="w-4 h-4 text-cyan-400 shrink-0" />
-              <span className="text-slate-400 font-semibold text-xs">AI Analysis</span>
-
-              {/* Sleek Tooltip Popover on Hover */}
-              <div className="absolute bottom-full left-0 mb-2 hidden group-hover/tip:flex flex-col gap-1.5 z-40 w-80 p-3 rounded-xl bg-slate-950 border border-slate-700 shadow-2xl text-xs text-slate-200 pointer-events-none">
-                <div className="font-bold text-white flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
-                  <span>AI Quantitative Diagnosis</span>
-                </div>
-                <div className="text-slate-300">{aiTip}</div>
-                <div className="pt-1 border-t border-slate-800 text-[11px] text-slate-400">
-                  {isHardBlock ? (
-                    <span>[ 🔒 Trend Below Support • Stand Down ]</span>
-                  ) : isExtended ? (
-                    <span>
-                      [ ⏳ Too High — Wait for Pullback to ${targetSma.toFixed(2)} ]
-                    </span>
-                  ) : (
-                    <span>[ 🎯 Near Buy Zone (${targetSma.toFixed(2)}) • Waiting for Confirmation ]</span>
-                  )}
-                </div>
-              </div>
-            </div>
 
             {/* Pass / Move to Watchlist Button */}
             <button
@@ -681,11 +697,25 @@ export const PendingRow = React.memo(function PendingRow({
                 e.stopPropagation();
                 onPassSetup?.(setup.ticker || d.symbol);
               }}
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-700 bg-slate-900/90 hover:bg-slate-800 text-slate-400 hover:text-slate-200 transition-colors text-xs font-mono font-medium cursor-pointer shadow-sm shrink-0"
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-700 bg-slate-900/90 hover:bg-slate-800 text-slate-400 hover:text-slate-200 transition-colors text-xs font-mono font-medium cursor-pointer shadow-sm whitespace-nowrap shrink-0"
               data-testid={`button-pass-setup-${d.symbol}`}
               title={`Pass on ${d.symbol} and move to Passed Watchlist`}
             >
-              <span>[ ⨯ Pass & Watch ]</span>
+              <span>[ ⨯ Pass &amp; Watch ]</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setIsDetailsExpanded((prev) => !prev);
+              }}
+              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-700 bg-slate-800/80 hover:bg-slate-700 text-slate-200 transition-colors text-xs font-mono font-bold cursor-pointer shadow-sm whitespace-nowrap shrink-0"
+              data-testid={`button-pending-details-${d.symbol}`}
+              aria-expanded={isDetailsExpanded}
+            >
+              {isDetailsExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+              <span>{isDetailsExpanded ? "[ ▴ Details ]" : "[ ▾ Details ]"}</span>
             </button>
           </div>
 
@@ -698,7 +728,7 @@ export const PendingRow = React.memo(function PendingRow({
                   e.stopPropagation();
                   onStartPracticeDrill(d, effectivePrice);
                 }}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#FFB800] bg-amber-500/20 text-[#FFB800] hover:bg-amber-500/30 transition-all text-xs font-mono font-bold tracking-wider uppercase cursor-pointer shadow-sm shrink-0"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#FFB800] bg-amber-500/20 text-[#FFB800] hover:bg-amber-500/30 transition-all text-xs font-mono font-bold tracking-wider uppercase cursor-pointer shadow-sm whitespace-nowrap shrink-0"
                 data-testid={`button-practice-drill-${d.symbol}`}
                 title={`Simulate 1H Green Candle bounce confirmation for ${d.symbol} in Practice Sandbox`}
               >
@@ -708,6 +738,36 @@ export const PendingRow = React.memo(function PendingRow({
             )}
           </div>
         </div>
+
+        {isDetailsExpanded && (
+          <div
+            className="mt-1 pt-2.5 border-t border-slate-800/80 flex flex-col gap-2 text-[11px] font-mono text-slate-300"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex flex-wrap items-center gap-2">
+              {isCloseToEntry && (
+                <span className="px-2 py-0.5 rounded bg-amber-400/20 border border-amber-400/60 text-amber-300 font-bold">
+                  Near Buy Price ({safeNum(proximity, 0).toFixed(1)}% away)
+                </span>
+              )}
+              {hasMacroCaution && (
+                <span className="px-2 py-0.5 rounded bg-amber-500/10 border border-amber-400/40 text-amber-300">
+                  Market Regime: Caution ({recommendation.label})
+                </span>
+              )}
+              <span className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-slate-300">
+                Max Risk Budget: ${safeNum(math.maxRiskBudget, 0).toFixed(2)} ({safeNum(math.equityRiskPct, 0).toFixed(2)}% of Account)
+              </span>
+              <span className="px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-slate-300">
+                Return on Capital: T1 +{safeNum(math.roc1_5, 0).toFixed(1)}% · T2 +{safeNum(math.roc2_0, 0).toFixed(1)}% · T3 +{safeNum(math.roc3_0, 0).toFixed(1)}%
+              </span>
+            </div>
+            <div className="flex items-start gap-2 text-slate-300 bg-slate-950/70 border border-slate-800 rounded p-2">
+              <Sparkles className="w-3.5 h-3.5 text-cyan-400 shrink-0 mt-0.5" />
+              <span>{aiTip}</span>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Hidden compatibility markers for test suites */}

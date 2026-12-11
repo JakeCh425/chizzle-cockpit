@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { usePersistentState } from "@/hooks/use-persistent-state";
 import { useQuery } from "@tanstack/react-query";
 import { Panel, Chip } from "@/components/Panel";
@@ -9,6 +9,7 @@ import { detectLeaks, fmtR } from "@/lib/engine";
 import { PracticeJournal } from "@/components/swing/PracticeJournal";
 import { AITradingCoachPanel } from "@/components/swing/AITradingCoachPanel";
 import { useSwingEnabled } from "@/lib/swing";
+import { useSwingTrades } from "@/lib/swingTrades";
 
 function startOfWeek(d = new Date()): Date {
   const x = new Date(d);
@@ -44,6 +45,7 @@ export default function Journal() {
         <h1 className="font-display text-[15px] tracking-[0.2em] uppercase text-soft-white">Journal</h1>
         <span className="text-[10px] uppercase tracking-wider text-slate-gray">AI Coach · {unifiedOn ? "Practice · " : ""}Weekly · Monthly · Per-Trade</span>
       </div>
+      <JournalExpectancyHeader />
       <div className="flex gap-1 border-b border-ink-line">
         {tabs.map(t => (
           <button
@@ -57,6 +59,114 @@ export default function Journal() {
         ))}
       </div>
       {active === "ai-coach" ? <AITradingCoachPanel /> : active === "practice" ? <PracticeJournal /> : active === "weekly" ? <WeeklyReview /> : active === "monthly" ? <MonthlyReview /> : <PerTradeReflection />}
+    </div>
+  );
+}
+
+function JournalExpectancyHeader() {
+  const { data: trades } = useQuery<Trade[]>({ queryKey: ["/api/trades"] });
+  const swingQ = useSwingTrades();
+
+  const stats = useMemo(() => {
+    type ClosedRow = { pnl: number; regime: string };
+    const rows: ClosedRow[] = [];
+
+    for (const t of trades ?? []) {
+      if (t.status !== "CLOSED") continue;
+      const pnl =
+        t.exit != null && Number.isFinite(t.exit)
+          ? (t.exit - t.entry) * t.shares
+          : (t.rMultiple ?? 0) * (t.riskDollars ?? 0);
+      if (Number.isFinite(pnl)) {
+        rows.push({ pnl, regime: t.regimeAtEntry || "Normal" });
+      }
+    }
+
+    for (const st of swingQ.data?.trades ?? []) {
+      if (st.status !== "CLOSED") continue;
+      const pnl = st.pnl ?? (st.exitPrice != null && st.fillPrice != null ? (st.exitPrice - st.fillPrice) * st.shares : 0);
+      if (Number.isFinite(pnl)) {
+        rows.push({ pnl, regime: "Normal" });
+      }
+    }
+
+    if (rows.length === 0) {
+      return {
+        count: 0,
+        winRate: 0,
+        avgWin: 0,
+        avgLoss: 0,
+        profitFactor: 0,
+        bestRegime: "—",
+      };
+    }
+
+    const wins = rows.filter((r) => r.pnl > 0);
+    const losses = rows.filter((r) => r.pnl < 0);
+    const grossProfit = wins.reduce((s, r) => s + r.pnl, 0);
+    const grossLoss = Math.abs(losses.reduce((s, r) => s + r.pnl, 0));
+    const winRate = (wins.length / rows.length) * 100;
+    const avgWin = wins.length > 0 ? grossProfit / wins.length : 0;
+    const avgLoss = losses.length > 0 ? grossLoss / losses.length : 0;
+    const profitFactor = grossLoss > 0 ? grossProfit / grossLoss : grossProfit > 0 ? 9.99 : 0;
+
+    const regimeTotals = new Map<string, number>();
+    for (const r of rows) {
+      const key = /selective/i.test(r.regime) ? "Selective" : /normal|green/i.test(r.regime) ? "Normal" : r.regime;
+      regimeTotals.set(key, (regimeTotals.get(key) ?? 0) + r.pnl);
+    }
+    let bestRegime = "Normal";
+    let bestVal = -Infinity;
+    for (const [k, v] of Array.from(regimeTotals.entries())) {
+      if (v > bestVal) {
+        bestVal = v;
+        bestRegime = k;
+      }
+    }
+
+    return { count: rows.length, winRate, avgWin, avgLoss, profitFactor, bestRegime };
+  }, [trades, swingQ.data?.trades]);
+
+  return (
+    <div
+      className="grid grid-cols-2 lg:grid-cols-4 gap-2.5"
+      data-testid="journal-expectancy-header"
+    >
+      <div className="rounded-lg border border-ink-line bg-ink-black/60 p-3">
+        <div className="text-[10px] font-mono uppercase tracking-wider text-slate-gray">Win Rate</div>
+        <div className="text-xl font-bold font-mono text-soft-white tabular-nums">
+          {stats.count > 0 ? `${stats.winRate.toFixed(1)}%` : "—"}
+        </div>
+        <div className="text-[10px] font-mono text-slate-gray">{stats.count} closed trade(s)</div>
+      </div>
+
+      <div className="rounded-lg border border-ink-line bg-ink-black/60 p-3">
+        <div className="text-[10px] font-mono uppercase tracking-wider text-slate-gray">Avg Win vs. Avg Loss</div>
+        <div className="text-base font-bold font-mono tabular-nums">
+          <span className="text-emerald-400">+${stats.avgWin.toFixed(2)}</span>
+          <span className="text-slate-gray mx-1">/</span>
+          <span className="text-rose-400">-${stats.avgLoss.toFixed(2)}</span>
+        </div>
+        <div className="text-[10px] font-mono text-slate-gray">Per closed trade</div>
+      </div>
+
+      <div className="rounded-lg border border-ink-line bg-ink-black/60 p-3">
+        <div className="text-[10px] font-mono uppercase tracking-wider text-slate-gray">Profit Factor</div>
+        <div
+          className={`text-xl font-bold font-mono tabular-nums ${
+            stats.profitFactor >= 1.5 ? "text-emerald-400" : "text-soft-white"
+          }`}
+        >
+          {stats.count > 0 ? stats.profitFactor.toFixed(2) : "—"}
+        </div>
+        <div className="text-[10px] font-mono text-slate-gray">Target ≥ 1.50</div>
+      </div>
+
+      <div className="rounded-lg border border-ink-line bg-ink-black/60 p-3">
+        <div className="text-[10px] font-mono uppercase tracking-wider text-slate-gray">Best Performing Regime</div>
+        <div className="text-xl font-bold font-mono text-cyan-300">{stats.bestRegime}</div>
+        <div className="text-[10px] font-mono text-slate-gray">Highest net return</div>
+      </div>
     </div>
   );
 }
