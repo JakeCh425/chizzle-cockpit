@@ -744,8 +744,10 @@ export function SparklineChart({
     }
 
     const ro = new ResizeObserver((entries) => {
+      if (!el || el.clientWidth === 0 || el.clientHeight === 0 || (typeof document !== "undefined" && document.hidden)) return;
       if (!entries[0] || !chartRef.current) return;
       const { width } = entries[0].contentRect;
+      if (width <= 0) return;
       chartRef.current.applyOptions({ width });
       chartRef.current.timeScale().fitContent();
     });

@@ -268,21 +268,6 @@ export function useMarketDataPipeline(watchlist?: string[]) {
       }, 500);
     };
 
-    const handleVisibilityChange = () => {
-      if (typeof document !== "undefined" && document.visibilityState === "visible") {
-        triggerDebouncedWakeSync();
-      }
-    };
-
-    const handleFocus = () => {
-      triggerDebouncedWakeSync();
-    };
-
-    window.addEventListener("focus", handleFocus);
-    if (typeof document !== "undefined") {
-      document.addEventListener("visibilitychange", handleVisibilityChange);
-    }
-
     return () => {
       abortController.abort();
       if (wakeDebounceTimer) clearTimeout(wakeDebounceTimer);
@@ -292,10 +277,6 @@ export function useMarketDataPipeline(watchlist?: string[]) {
         backupTimerRef.current = null;
       }
       unsub();
-      window.removeEventListener("focus", handleFocus);
-      if (typeof document !== "undefined") {
-        document.removeEventListener("visibilitychange", handleVisibilityChange);
-      }
     };
   }, [connectBackup, stopBackup]);
 

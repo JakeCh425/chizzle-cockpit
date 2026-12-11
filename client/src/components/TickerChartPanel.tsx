@@ -890,6 +890,7 @@ export default function TickerChartPanel({ embedded = false, showSnapshot }: Tic
     if (!containerRef.current) return;
     const el = containerRef.current;
     const update = () => {
+      if (!el || el.clientWidth === 0 || el.clientHeight === 0 || (typeof document !== "undefined" && document.hidden)) return;
       const w = el.getBoundingClientRect().width;
       if (w > 0) setMeasuredW(Math.round(w));
     };

@@ -5,7 +5,8 @@ import "./index.css";
 
 if (typeof window !== "undefined") {
   // Auto-reload if Render deploys a new build while a tab is backgrounded and a lazy chunk is stale
-  window.addEventListener("vite:preloadError", () => {
+  window.addEventListener("vite:preloadError", (e) => {
+    e.preventDefault();
     window.location.reload();
   });
 

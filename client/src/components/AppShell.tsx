@@ -278,7 +278,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       data-testid="app-shell-root"
     >
       {/* Enlarged Consolidated h-14 Command Header */}
-      <header className="h-14 px-5 bg-[#060913] border-b border-slate-800 sticky top-0 z-30 flex items-center justify-between gap-4">
+      <header className="h-14 px-6 bg-[#080C16]/95 backdrop-blur-md border-b border-slate-800/80 sticky top-0 z-30 flex items-center justify-between gap-4">
         {/* Left: Brand Title & Navigation Pills */}
         <div className="flex items-center gap-4 min-w-0">
           <Link
@@ -295,6 +295,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               { href: "/", match: (l: string) => l === "/" || l === "/cockpit" || l === "/pipeline", label: "COCKPIT", testId: "nav-header-dashboard" },
               { href: "/engine", match: (l: string) => l === "/engine" || l === "/dashboard", label: "WEALTH STUDIO", testId: "nav-header-wealth-studio" },
               { href: "/watchlist", match: (l: string) => l === "/watchlist" || l === "/journal" || l === "/trades", label: "WATCHLIST & JOURNAL", testId: "nav-header-live-scanner" },
+              { href: "/sector-radar", match: (l: string) => l === "/sector-radar", label: "SECTOR RADAR", testId: "nav-header-sector-radar" },
               { href: "/settings", match: (l: string) => l === "/settings", label: "SETTINGS", testId: "nav-header-settings" },
             ].map((tab) => {
               const active = tab.match(location);

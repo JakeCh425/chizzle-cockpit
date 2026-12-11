@@ -260,17 +260,22 @@ class MarketDataEngineService {
     }
   }
 
+  private lastWakeSync = 0;
+
   private handleVisibilityChange = (): void => {
     if (typeof document === "undefined" || document.visibilityState !== "visible") return;
+    const now = Date.now();
+    if (now - this.lastWakeSync < 3000) return;
+    this.lastWakeSync = now;
     if (this.visibilityDebounceTimer) {
       clearTimeout(this.visibilityDebounceTimer);
     }
     this.visibilityDebounceTimer = setTimeout(() => {
       this.visibilityDebounceTimer = null;
       if (typeof document !== "undefined" && document.visibilityState === "visible") {
-        void this.silentSnapshotPatch();
+        void this.silentSnapshotPatch().catch(() => {});
       }
-    }, 500);
+    }, 150);
   };
 }
 

@@ -743,7 +743,11 @@ function SwingChartInner({ symbol: symbolProp, decision, tf, onTf, scope, onScop
     chart.timeScale().applyOptions({ rightOffset: 12 });
     const raf = () => { if (isDisposed) return; requestAnimationFrame(() => { if (isDisposed) return; try { drawBands(); drawGutter(); } catch { /* disposed */ } }); };
     chart.timeScale().subscribeVisibleLogicalRangeChange(raf);
-    const ro = new ResizeObserver(raf); ro.observe(el);
+    const ro = new ResizeObserver(() => {
+      if (!el || el.clientWidth === 0 || el.clientHeight === 0 || (typeof document !== "undefined" && document.hidden)) return;
+      raf();
+    });
+    ro.observe(el);
     let alive = true;
     const safeDraw = () => { if (alive && !isDisposed) { try { drawBands(); drawGutter(); } catch { /* chart already disposed */ } } };
     const tm = setTimeout(safeDraw, 60);

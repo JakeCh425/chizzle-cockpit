@@ -472,8 +472,10 @@ export function ModalLargeChart({
     }
 
     const ro = new ResizeObserver((entries) => {
+      if (!el || el.clientWidth === 0 || el.clientHeight === 0 || (typeof document !== "undefined" && document.hidden)) return;
       if (!entries[0] || !chartRef.current) return;
       const { width, height } = entries[0].contentRect;
+      if (width <= 0 || height <= 0) return;
       chartRef.current.applyOptions({ width, height: height || 400 });
       chartRef.current.timeScale().fitContent();
     });

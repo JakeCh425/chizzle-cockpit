@@ -1640,16 +1640,9 @@ function ActionCenterInner() {
       void scan.refetch?.();
       void setupScanner.refetch?.();
     };
-    const onVisChange = () => {
-      if (document.visibilityState === "visible") {
-        void serverReadyQ.refetch();
-      }
-    };
     window.addEventListener("chizzle:wake-sync", onWakeSync);
-    document.addEventListener("visibilitychange", onVisChange);
     return () => {
       window.removeEventListener("chizzle:wake-sync", onWakeSync);
-      document.removeEventListener("visibilitychange", onVisChange);
     };
   }, [serverReadyQ.refetch, scan.refetch, setupScanner.refetch]);
 
@@ -2970,9 +2963,11 @@ function ActionCenterInner() {
     }
     global?.addTicker?.(sym);
     addTickerMutation.mutate(sym);
+    MarketDataEngine.subscribe([sym]);
+    void MarketDataEngine.silentSnapshotPatch().catch(() => {});
     setSelectedTicker(sym);
     setNewTickerInput("");
-    toast({ title: `Ticker ${sym} Added`, description: "Tracking in institutional terminal." });
+    toast({ title: `Ticker ${sym} Added`, description: "Live price & swing levels syncing to desk." });
   };
 
   const handleDeleteTicker = (sym: string, e: React.MouseEvent) => {
@@ -3474,8 +3469,26 @@ function ActionCenterInner() {
             </div>
           </div>
 
-          {/* Right Side: Header Telemetry Bar + Force Sync + CardThemeSwitcher + View Controls */}
+          {/* Right Side: Quick-Add Ticker + Header Telemetry Bar + Force Sync */}
           <div className="flex flex-wrap items-center gap-2.5 ml-auto">
+            <form onSubmit={handleAddTicker} className="hidden md:flex items-center gap-1.5" data-testid="form-quick-add-ticker">
+              <input
+                type="text"
+                value={newTickerInput}
+                onChange={(e) => setNewTickerInput(e.target.value.toUpperCase())}
+                placeholder="+ Quick Add Ticker (e.g. NVDA, CAT)..."
+                maxLength={6}
+                className="w-56 bg-[#0C1220] border border-slate-700/80 focus:border-cyan-400 text-white font-mono text-xs px-3 py-1.5 rounded-lg outline-none placeholder:text-slate-500 uppercase"
+                data-testid="input-quick-add-ticker"
+              />
+              <button
+                type="submit"
+                disabled={!(newTickerInput ?? "").toString().trim()}
+                className="px-2.5 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-300 font-mono text-xs font-bold whitespace-nowrap cursor-pointer disabled:opacity-40"
+              >
+                + Add
+              </button>
+            </form>
             {/* Single Clean Header Telemetry Pill */}
             {(() => {
               const quoteAgeSec =

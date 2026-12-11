@@ -300,7 +300,9 @@ export const PendingRow = React.memo(function PendingRow({
     <div
       key={d.symbol}
       onClick={() => onSelectTicker(d.symbol)}
-      className={`grid grid-cols-1 lg:grid-cols-[240px_1fr] gap-4 items-center p-5 bg-[#0B101D] border ${cardBorderClass} opacity-95 hover:opacity-100 transition-all rounded-xl cursor-pointer shadow-md ${
+      className={`grid grid-cols-1 lg:grid-cols-[240px_1fr] gap-4 items-center p-4 bg-[#0C1220] border ${
+        stage === "READY" ? "border-emerald-400/80 shadow-[0_0_24px_rgba(16,185,129,0.12)]" : `${cardBorderClass} hover:border-cyan-500/50`
+      } opacity-95 hover:opacity-100 transition-all rounded-2xl cursor-pointer shadow-md ${
         selectedTicker === d.symbol ? "ring-1 ring-cyan-400/70 opacity-100" : ""
       }`}
       data-testid={`waiting-row-${d.symbol}`}

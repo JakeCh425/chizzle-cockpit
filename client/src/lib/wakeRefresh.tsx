@@ -99,30 +99,18 @@ export function useWakeRefresh() {
   const lastWakeRef = useRef<number>(Date.now());
 
   useEffect(() => {
-    if (typeof document === "undefined") return;
-
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible") {
-        const now = Date.now();
-        if (now - lastWakeRef.current < 2000) return;
-        lastWakeRef.current = now;
-        // Zero-Rescan Instant Tab Return: silently patch from /api/state/snapshot without clearing cards
-        void MarketDataEngine.silentSnapshotPatch();
-      }
-    };
+    if (typeof window === "undefined") return;
 
     const handleOnline = () => {
       const now = Date.now();
-      if (now - lastWakeRef.current < 2000) return;
+      if (now - lastWakeRef.current < 3000) return;
       lastWakeRef.current = now;
       void MarketDataEngine.silentSnapshotPatch();
     };
 
-    document.addEventListener("visibilitychange", handleVisibilityChange);
     window.addEventListener("online", handleOnline);
 
     return () => {
-      document.removeEventListener("visibilitychange", handleVisibilityChange);
       window.removeEventListener("online", handleOnline);
     };
   }, []);

@@ -369,7 +369,7 @@ export default function TradingViewChart({
 
     // Resize observer
     const ro = new ResizeObserver(() => {
-      if (!containerRef.current || !chartRef.current) return;
+      if (!containerRef.current || containerRef.current.clientWidth === 0 || containerRef.current.clientHeight === 0 || (typeof document !== "undefined" && document.hidden) || !chartRef.current) return;
       chartRef.current.resize(containerRef.current.clientWidth, height);
     });
     ro.observe(containerRef.current);

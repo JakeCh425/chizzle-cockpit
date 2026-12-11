@@ -874,31 +874,9 @@ export function ensurePriceFeed() {
         }
       }, 500);
     };
-    window.addEventListener("focus", handleMorningSync);
-    window.addEventListener("pageshow", () => {
-      try {
-        requestAnimationFrame(() => {
-          document.documentElement.style.transform = "translateZ(0)";
-          requestAnimationFrame(() => {
-            document.documentElement.style.transform = "";
-          });
-        });
-      } catch {}
-      handleMorningSync();
-    });
+    window.addEventListener("pageshow", handleMorningSync);
     if (typeof document !== "undefined") {
-      document.addEventListener("visibilitychange", handleMorningSync);
-      document.addEventListener("resume", () => {
-        try {
-          requestAnimationFrame(() => {
-            document.documentElement.style.transform = "translateZ(0)";
-            requestAnimationFrame(() => {
-              document.documentElement.style.transform = "";
-            });
-          });
-        } catch {}
-        handleMorningSync();
-      });
+      document.addEventListener("resume", handleMorningSync);
     }
   }
 }
