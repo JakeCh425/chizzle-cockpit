@@ -1,5 +1,5 @@
 import React, { useEffect } from "react";
-import { isMarketOpen, reconnectPriceFeed, subscribeSymbols, type LiveQuote } from "@/lib/priceFeed";
+import { isMarketOpen, pausePriceFeed, reconnectPriceFeed, subscribeSymbols, type LiveQuote } from "@/lib/priceFeed";
 import { globalStore, extractQuotePrice } from "@/lib/useMarketDataStore";
 import { queryClient } from "@/lib/queryClient";
 
@@ -263,10 +263,28 @@ class MarketDataEngineService {
   private lastWakeSync = 0;
 
   private handleVisibilityChange = (): void => {
-    if (typeof document === "undefined" || document.visibilityState !== "visible") return;
+    if (typeof document === "undefined") return;
+    if (document.visibilityState === "hidden") {
+      if (this.visibilityDebounceTimer) {
+        clearTimeout(this.visibilityDebounceTimer);
+        this.visibilityDebounceTimer = null;
+      }
+      if (this.worker) {
+        this.worker.postMessage({ type: "PAUSE" });
+      } else {
+        pausePriceFeed();
+      }
+      return;
+    }
+    if (document.visibilityState !== "visible") return;
     const now = Date.now();
     if (now - this.lastWakeSync < 3000) return;
     this.lastWakeSync = now;
+    if (this.worker) {
+      this.worker.postMessage({ type: "RESUME" });
+    } else {
+      reconnectPriceFeed();
+    }
     if (this.visibilityDebounceTimer) {
       clearTimeout(this.visibilityDebounceTimer);
     }

@@ -590,7 +590,9 @@ export function GlobalStateProvider({ children }: { children: React.ReactNode })
     });
 
     const unsubTick = subscribeTick((q) => {
-      console.log('LIVE TICK RECEIVED:', q);
+      if (typeof window !== "undefined" && localStorage.getItem("chizzle_debug_ticks") === "1") {
+        console.log('LIVE TICK RECEIVED:', q);
+      }
       const mappedPrice = Number((q as any)?.price ?? (q as any)?.c ?? (q as any)?.regularMarketPrice);
       if (!q || !q.symbol || !Number.isFinite(mappedPrice) || mappedPrice <= 0) return;
       setLivePrices((prev) => {
@@ -731,7 +733,9 @@ export function GlobalStateProvider({ children }: { children: React.ReactNode })
       const res = await fetch("/api/prices").catch(() => null);
       if (res && res.ok) {
         const snap = await res.json();
-        console.log('LIVE TICK RECEIVED:', snap);
+        if (typeof window !== "undefined" && localStorage.getItem("chizzle_debug_ticks") === "1") {
+          console.log('LIVE TICK RECEIVED:', snap);
+        }
         if (snap && typeof snap === "object") {
           marketDataStore.setSnapshot(snap);
           setLivePrices((prev) => {
@@ -760,7 +764,9 @@ export function GlobalStateProvider({ children }: { children: React.ReactNode })
         const res = await fetch(`/api/quote/${encodeURIComponent(clean)}`).catch(() => null);
         if (res && res.ok) {
           const payload = await res.json();
-          console.log('LIVE TICK RECEIVED:', payload);
+          if (typeof window !== "undefined" && localStorage.getItem("chizzle_debug_ticks") === "1") {
+            console.log('LIVE TICK RECEIVED:', payload);
+          }
           const q = payload;
           const mappedPrice = Number(q?.price ?? q?.c ?? q?.regularMarketPrice ?? q?.last ?? q?.close);
           if (q && Number.isFinite(mappedPrice) && mappedPrice > 0) {

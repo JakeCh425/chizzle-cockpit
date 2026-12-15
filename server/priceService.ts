@@ -634,6 +634,10 @@ function simulatorQuote(symbol: string): Quote {
   };
 }
 
+const lastBroadcastPrice = new Map<string, number>();
+const lastBroadcastAt = new Map<string, number>();
+const WS_BROADCAST_THROTTLE_MS = 5_000;
+
 // Persist tick + update DB ticker.currentPrice + broadcast over SSE & WebSocket
 function commitQuote(q: Quote) {
   // Bad Tick / Outlier Rejection Filter:
@@ -653,8 +657,32 @@ function commitQuote(q: Quote) {
   lastFetchAt = q.receivedAt;
   // Store tick history in RAM only (zero Neon Postgres writes per tick)
   storage.appendPriceTick({ symbol: q.symbol, price: q.price, ts: Math.floor(q.receivedAt / 1000) }).catch(() => {});
-  // Broadcast tick for all symbols to both SSE and WebSocket clients
-  broadcast({ type: "tick", quote: q });
+
+  // Stop broadcasting live ticks when US markets are closed or no clients are connected
+  if (!isUSMarketOpenCT() || (wsClients.size === 0 && sseClients.size === 0)) {
+    return;
+  }
+
+  // Throttle outbound broadcasts to once every 5s per symbol and only when price changed
+  const nowMs = Date.now();
+  const prevPx = lastBroadcastPrice.get(q.symbol);
+  const prevAt = lastBroadcastAt.get(q.symbol) ?? 0;
+  if (prevPx === q.price || nowMs - prevAt < WS_BROADCAST_THROTTLE_MS) {
+    return;
+  }
+  lastBroadcastPrice.set(q.symbol, q.price);
+  lastBroadcastAt.set(q.symbol, nowMs);
+
+  // Compact delta payload (changed symbol/price fields only)
+  broadcast({
+    type: "tick",
+    quote: {
+      symbol: q.symbol,
+      price: q.price,
+      prevClose: q.prevClose,
+      receivedAt: q.receivedAt,
+    },
+  });
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

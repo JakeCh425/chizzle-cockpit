@@ -20,6 +20,8 @@ let pingSentAt = 0;
 let lastLatencyMs = 18;
 let disconnectedSinceMs: number | null = null;
 let isPollingBackup = false;
+let isPaused = false;
+const WS_BACKOFF_MS = [2_000, 5_000, 15_000, 30_000] as const;
 
 const tickBuffer = new Map<string, any>();
 
@@ -126,6 +128,11 @@ function handleDisconnect() {
     ws = null;
   }
 
+  if (isPaused) {
+    stopRestPolling();
+    return;
+  }
+
   if (!marketOpen) {
     disconnectedSinceMs = null;
     stopRestPolling();
@@ -133,23 +140,24 @@ function handleDisconnect() {
     return;
   }
 
+  if (reconnectTimer) return;
+
   if (disconnectedSinceMs === null) {
     disconnectedSinceMs = Date.now();
   }
   retryCount++;
-  const delay = Math.min(10_000 * retryCount, 30_000);
+  const delay = WS_BACKOFF_MS[Math.min(retryCount - 1, WS_BACKOFF_MS.length - 1)];
   postStatus("RECONNECTING");
   startRestPolling();
 
-  if (!reconnectTimer) {
-    reconnectTimer = setTimeout(() => {
-      reconnectTimer = null;
-      connectWs();
-    }, delay);
-  }
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    connectWs();
+  }, delay);
 }
 
 function connectWs() {
+  if (isPaused) return;
   if (!marketOpen) {
     disconnectedSinceMs = null;
     stopRestPolling();
@@ -262,11 +270,38 @@ self.onmessage = (ev: MessageEvent) => {
       break;
     }
     case "RECONNECT": {
+      isPaused = false;
       retryCount = 0;
       if (reconnectTimer) {
         clearTimeout(reconnectTimer);
         reconnectTimer = null;
       }
+      connectWs();
+      break;
+    }
+    case "PAUSE": {
+      isPaused = true;
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+      stopHeartbeat();
+      stopRestPolling();
+      if (ws) {
+        try {
+          ws.onopen = null;
+          ws.onmessage = null;
+          ws.onerror = null;
+          ws.onclose = null;
+          ws.close();
+        } catch {}
+        ws = null;
+      }
+      break;
+    }
+    case "RESUME": {
+      isPaused = false;
+      retryCount = 0;
       connectWs();
       break;
     }

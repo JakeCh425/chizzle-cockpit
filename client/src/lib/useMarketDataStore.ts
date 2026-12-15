@@ -855,10 +855,12 @@ class MarketDataStore {
    * to the primary data source without updating the global store price.
    */
   public rejectStaleQuote(symbol: string, payload?: any): void {
-    console.warn(
-      `[MarketDataStore:StaleQuote] ${STALE_QUOTE_ERROR_MESSAGE} for ${symbol}`,
-      payload
-    );
+    if (typeof window !== "undefined" && localStorage.getItem("chizzle_debug_ticks") === "1") {
+      console.warn(
+        `[MarketDataStore:StaleQuote] ${STALE_QUOTE_ERROR_MESSAGE} for ${symbol}`,
+        payload
+      );
+    }
     this.state = {
       ...this.state,
       status: "DELAYED",
@@ -1305,7 +1307,9 @@ class MarketDataStore {
 
       if (res && res.ok) {
         const payload = await res.json();
-        console.log('LIVE TICK RECEIVED:', payload);
+        if (typeof window !== "undefined" && localStorage.getItem("chizzle_debug_ticks") === "1") {
+          console.log('LIVE TICK RECEIVED:', payload);
+        }
         const data = payload;
         if (data && typeof data === "object") {
           const quotesToApply: Record<string, LiveQuote> = {};

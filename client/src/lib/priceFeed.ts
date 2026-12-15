@@ -524,6 +524,27 @@ function stopWsHeartbeat() {
   }
 }
 
+const WS_BACKOFF_MS = [2_000, 5_000, 15_000, 30_000] as const;
+
+export function pausePriceFeed() {
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+  stopWsHeartbeat();
+  stopFallbackPolling();
+  if (ws) {
+    try {
+      ws.onopen = null;
+      ws.onmessage = null;
+      ws.onerror = null;
+      ws.onclose = null;
+      ws.close();
+    } catch {}
+    ws = null;
+  }
+}
+
 function handleWsDisconnect() {
   stopWsHeartbeat();
   wsMissedHeartbeats = 0;
@@ -543,11 +564,15 @@ function handleWsDisconnect() {
     return;
   }
 
+  if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+    return;
+  }
+
+  if (reconnectTimer) return;
+
   wsRetryCount++;
   marketDataStore.incrementReconnectCount();
-  // Background auto-recovery check every 10s, capped at 30s backoff
-  const delay = Math.min(10_000 * wsRetryCount, 30_000);
-  console.info(`[priceFeed] WebSocket disconnected. Attempting reconnect in ${delay}ms (retry #${wsRetryCount})`);
+  const delay = WS_BACKOFF_MS[Math.min(wsRetryCount - 1, WS_BACKOFF_MS.length - 1)];
 
   marketDataStore.setStatus("RECONNECTING");
 
@@ -555,16 +580,20 @@ function handleWsDisconnect() {
   marketDataStore.setPollingBackup(true);
   startFallbackPolling();
 
-  if (!reconnectTimer) {
-    reconnectTimer = setTimeout(() => {
-      reconnectTimer = null;
-      connectWS();
-    }, delay);
-  }
+  reconnectTimer = setTimeout(() => {
+    reconnectTimer = null;
+    connectWS();
+  }, delay);
 }
 
 function connectWS() {
   if (!isFeedLeader) {
+    return;
+  }
+  if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+    return;
+  }
+  if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
     return;
   }
   if (!isMarketOpen()) {
