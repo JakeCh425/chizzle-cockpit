@@ -1653,6 +1653,7 @@ function ActionCenterInner() {
     let postCloseTimer: ReturnType<typeof setTimeout> | null = null;
 
     const checkCloseRollover = () => {
+      if (typeof document !== "undefined" && document.hidden) return;
       const cd = get1HCandleCountdown();
       if (!cd.isMarketOpen) {
         prevCloseKey = null;

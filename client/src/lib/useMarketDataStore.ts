@@ -364,7 +364,15 @@ export const initialState: MarketDataState = {
   lastError: null,
   dataFeedError: null,
   staleQuoteRejected: false,
-  cardTheme: (typeof window !== "undefined" && window.localStorage ? (window.localStorage.getItem(CARD_THEME_STORAGE_KEY) as CardThemePreset) : null) || DEFAULT_CARD_THEME,
+  cardTheme: (() => {
+    try {
+      return (typeof window !== "undefined" && window.localStorage
+        ? (window.localStorage.getItem(CARD_THEME_STORAGE_KEY) as CardThemePreset)
+        : null) || DEFAULT_CARD_THEME;
+    } catch {
+      return DEFAULT_CARD_THEME;
+    }
+  })(),
 };
 
 /**

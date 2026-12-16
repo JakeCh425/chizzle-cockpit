@@ -97,6 +97,7 @@ export function ActiveExecutionHeroCard({
 
   useEffect(() => {
     const timer = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
       try {
         setLiveTimeCT(
           new Date().toLocaleTimeString("en-US", {

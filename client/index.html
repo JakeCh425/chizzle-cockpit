@@ -15,14 +15,51 @@
     />
     <style>
       html, body, #root {
-        background-color: #06080F !important;
-        color: #F1F5F9;
+        background-color: #0B1220 !important;
+        color: #E2E8F0;
         margin: 0;
         min-height: 100vh;
       }
     </style>
+    <script>
+      (function () {
+        var PATTERNS = [
+          "Failed to fetch dynamically imported module",
+          "Loading chunk",
+          "Importing a module script failed"
+        ];
+        function isChunkErr(msg) {
+          if (!msg) return false;
+          var s = String(msg);
+          for (var i = 0; i < PATTERNS.length; i++) {
+            if (s.indexOf(PATTERNS[i]) !== -1) return true;
+          }
+          return false;
+        }
+        function tryReloadOnce(msg) {
+          if (!isChunkErr(msg)) return;
+          try {
+            var now = Date.now();
+            var last = Number(sessionStorage.getItem("chizzle_chunk_reload_ts") || "0");
+            if (now - last < 30000) return;
+            sessionStorage.setItem("chizzle_chunk_reload_ts", String(now));
+            var sep = window.location.search ? "&" : "?";
+            window.location.replace(
+              window.location.pathname + window.location.search + sep + "_r=" + now + window.location.hash
+            );
+          } catch (e) {}
+        }
+        window.addEventListener("error", function (e) {
+          tryReloadOnce(e && (e.message || (e.error && e.error.message)));
+        });
+        window.addEventListener("unhandledrejection", function (e) {
+          var r = e && e.reason;
+          tryReloadOnce(r && (r.message || r));
+        });
+      })();
+    </script>
   </head>
-  <body style="background-color: #06080F !important; color: #F1F5F9; margin: 0; min-height: 100vh;">
+  <body style="background-color: #0B1220 !important; color: #E2E8F0; margin: 0; min-height: 100vh;">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

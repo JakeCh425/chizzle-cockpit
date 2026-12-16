@@ -4,6 +4,14 @@ import GlobalErrorBoundary from "./components/GlobalErrorBoundary";
 import "./index.css";
 
 if (typeof window !== "undefined") {
+  // Unregister any stale Service Workers so old cached shells never trap the browser on a dead build
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker
+      .getRegistrations()
+      .then((regs) => regs.forEach((r) => void r.unregister()))
+      .catch(() => {});
+  }
+
   // Auto-reload if Render deploys a new build while a tab is backgrounded and a lazy chunk is stale
   window.addEventListener("vite:preloadError", (e) => {
     e.preventDefault();

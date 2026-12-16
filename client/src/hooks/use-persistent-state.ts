@@ -30,8 +30,15 @@ function readFromStorage<T>(key: string, fallback: T): T {
   try {
     const raw = window.localStorage.getItem(PREFIX + key);
     if (raw === null) return fallback;
-    return JSON.parse(raw) as T;
+    const parsed = JSON.parse(raw);
+    if (parsed === null || parsed === undefined) return fallback;
+    if (Array.isArray(fallback) && !Array.isArray(parsed)) {
+      window.localStorage.removeItem(PREFIX + key);
+      return fallback;
+    }
+    return parsed as T;
   } catch {
+    try { window.localStorage.removeItem(PREFIX + key); } catch {}
     return fallback;
   }
 }

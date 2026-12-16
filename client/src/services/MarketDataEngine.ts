@@ -293,7 +293,7 @@ class MarketDataEngineService {
       if (typeof document !== "undefined" && document.visibilityState === "visible") {
         void this.silentSnapshotPatch().catch(() => {});
       }
-    }, 150);
+    }, 400);
   };
 }
 

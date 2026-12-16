@@ -164,6 +164,7 @@ export const PendingRow = React.memo(function PendingRow({
     setCountdown(initial);
     if (proxTheme.tier !== "IN_ZONE" || !initial.isMarketOpen) return;
     const timer = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
       const next = get1HCandleCountdown();
       setCountdown(next);
       if (!next.isMarketOpen) {
