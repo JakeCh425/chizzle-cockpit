@@ -181,7 +181,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   };
 
   useEffect(() => {
-    const t = setInterval(() => setNow(new Date()), 1000);
+    const t = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      setNow(new Date());
+    }, 1000);
     return () => clearInterval(t);
   }, []);
 

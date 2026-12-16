@@ -21,7 +21,8 @@ let lastLatencyMs = 18;
 let disconnectedSinceMs: number | null = null;
 let isPollingBackup = false;
 let isPaused = false;
-const WS_BACKOFF_MS = [2_000, 5_000, 15_000, 30_000] as const;
+let isReconnecting = false;
+const WS_BACKOFF_MS = [2_000, 4_000, 8_000, 16_000, 30_000] as const;
 
 const tickBuffer = new Map<string, any>();
 
@@ -49,7 +50,7 @@ function flushTickBuffer() {
 
 function startBatchLoop() {
   if (batchTimer) return;
-  batchTimer = setInterval(flushTickBuffer, 300);
+  batchTimer = setInterval(flushTickBuffer, 500);
 }
 
 function stopHeartbeat() {
@@ -72,7 +73,7 @@ function startHeartbeat() {
     } else if (marketOpen) {
       handleDisconnect();
     }
-  }, 20_000);
+  }, 30_000);
 }
 
 async function fetchRestSnapshot() {
@@ -129,18 +130,21 @@ function handleDisconnect() {
   }
 
   if (isPaused) {
+    isReconnecting = false;
     stopRestPolling();
     return;
   }
 
   if (!marketOpen) {
+    isReconnecting = false;
     disconnectedSinceMs = null;
     stopRestPolling();
     postStatus("STATIC");
     return;
   }
 
-  if (reconnectTimer) return;
+  if (isReconnecting || reconnectTimer) return;
+  isReconnecting = true;
 
   if (disconnectedSinceMs === null) {
     disconnectedSinceMs = Date.now();
@@ -152,6 +156,7 @@ function handleDisconnect() {
 
   reconnectTimer = setTimeout(() => {
     reconnectTimer = null;
+    isReconnecting = false;
     connectWs();
   }, delay);
 }
@@ -173,6 +178,7 @@ function connectWs() {
   try {
     ws = new WebSocket(wsUrl);
     ws.onopen = () => {
+      isReconnecting = false;
       retryCount = 0;
       disconnectedSinceMs = null;
       stopRestPolling();
@@ -281,6 +287,7 @@ self.onmessage = (ev: MessageEvent) => {
     }
     case "PAUSE": {
       isPaused = true;
+      isReconnecting = false;
       if (reconnectTimer) {
         clearTimeout(reconnectTimer);
         reconnectTimer = null;

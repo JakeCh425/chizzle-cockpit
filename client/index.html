@@ -28,6 +28,17 @@
           "Loading chunk",
           "Importing a module script failed"
         ];
+        function logCrash(kind, msg, stack) {
+          try {
+            localStorage.setItem("chizzle_last_crash", JSON.stringify({
+              kind: kind,
+              message: String(msg || "Unknown error"),
+              stack: String(stack || ""),
+              ts: new Date().toISOString(),
+              url: window.location.href
+            }));
+          } catch (e) {}
+        }
         function isChunkErr(msg) {
           if (!msg) return false;
           var s = String(msg);
@@ -36,13 +47,12 @@
           }
           return false;
         }
-        function tryReloadOnce(msg) {
-          if (!isChunkErr(msg)) return;
+        function tryReloadOnce(msg, storageKey) {
           try {
             var now = Date.now();
-            var last = Number(sessionStorage.getItem("chizzle_chunk_reload_ts") || "0");
+            var last = Number(sessionStorage.getItem(storageKey) || "0");
             if (now - last < 30000) return;
-            sessionStorage.setItem("chizzle_chunk_reload_ts", String(now));
+            sessionStorage.setItem(storageKey, String(now));
             var sep = window.location.search ? "&" : "?";
             window.location.replace(
               window.location.pathname + window.location.search + sep + "_r=" + now + window.location.hash
@@ -50,12 +60,26 @@
           } catch (e) {}
         }
         window.addEventListener("error", function (e) {
-          tryReloadOnce(e && (e.message || (e.error && e.error.message)));
+          var msg = e && (e.message || (e.error && e.error.message));
+          var stack = e && e.error && e.error.stack;
+          logCrash("window.error", msg, stack);
+          if (isChunkErr(msg)) tryReloadOnce(msg, "chizzle_chunk_reload_ts");
         });
         window.addEventListener("unhandledrejection", function (e) {
           var r = e && e.reason;
-          tryReloadOnce(r && (r.message || r));
+          var msg = r && (r.message || r);
+          var stack = r && r.stack;
+          logCrash("unhandledrejection", msg, stack);
+          if (isChunkErr(msg)) tryReloadOnce(msg, "chizzle_chunk_reload_ts");
         });
+        setInterval(function () {
+          if (typeof document !== "undefined" && document.hidden) return;
+          var rootEl = document.getElementById("root");
+          if (rootEl && rootEl.innerHTML.trim() === "") {
+            logCrash("dom.watchdog", "#root mounted empty — triggering auto-recovery reload", "");
+            tryReloadOnce("empty_root", "chizzle_dom_reload_ts");
+          }
+        }, 10000);
       })();
     </script>
   </head>

@@ -412,7 +412,8 @@ function ensureBackgroundWsReconnect() {
       return;
     }
     // If primary WebSocket is not open and no exponential backoff timer is pending, attempt reconnection
-    if ((!ws || ws.readyState !== WebSocket.OPEN) && !reconnectTimer) {
+    if (typeof document !== "undefined" && document.hidden) return;
+    if ((!ws || ws.readyState !== WebSocket.OPEN) && !reconnectTimer && !isReconnecting) {
       console.info("[priceFeed] Background check: attempting primary WebSocket reconnection...");
       connectWS();
     }
@@ -514,7 +515,7 @@ function startWsHeartbeat() {
       stopWsHeartbeat();
       handleWsDisconnect();
     }
-  }, 25_000);
+  }, 30_000);
 }
 
 function stopWsHeartbeat() {
@@ -524,13 +525,42 @@ function stopWsHeartbeat() {
   }
 }
 
-const WS_BACKOFF_MS = [2_000, 5_000, 15_000, 30_000] as const;
+const WS_BACKOFF_MS = [2_000, 4_000, 8_000, 16_000, 30_000] as const;
+let isReconnecting = false;
+const pendingWsQuotes = new Map<string, LiveQuote>();
+let wsBatchFlushTimer: ReturnType<typeof setTimeout> | null = null;
+
+function flushWsQuoteBatch() {
+  wsBatchFlushTimer = null;
+  if (pendingWsQuotes.size === 0) return;
+  const batch = Array.from(pendingWsQuotes.values());
+  pendingWsQuotes.clear();
+  for (const q of batch) {
+    applyQuote(q);
+  }
+  setConn("LIVE");
+  stopFallbackPolling();
+}
+
+function enqueueWsQuote(q: LiveQuote) {
+  if (!q?.symbol) return;
+  pendingWsQuotes.set(q.symbol.toUpperCase(), q);
+  if (!wsBatchFlushTimer) {
+    wsBatchFlushTimer = setTimeout(flushWsQuoteBatch, 500);
+  }
+}
 
 export function pausePriceFeed() {
+  isReconnecting = false;
   if (reconnectTimer) {
     clearTimeout(reconnectTimer);
     reconnectTimer = null;
   }
+  if (wsBatchFlushTimer) {
+    clearTimeout(wsBatchFlushTimer);
+    wsBatchFlushTimer = null;
+  }
+  pendingWsQuotes.clear();
   stopWsHeartbeat();
   stopFallbackPolling();
   if (ws) {
@@ -560,15 +590,18 @@ function handleWsDisconnect() {
   }
 
   if (!isMarketOpen()) {
+    isReconnecting = false;
     setConn("STATIC");
     return;
   }
 
   if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+    isReconnecting = false;
     return;
   }
 
-  if (reconnectTimer) return;
+  if (isReconnecting || reconnectTimer) return;
+  isReconnecting = true;
 
   wsRetryCount++;
   marketDataStore.incrementReconnectCount();
@@ -582,6 +615,7 @@ function handleWsDisconnect() {
 
   reconnectTimer = setTimeout(() => {
     reconnectTimer = null;
+    isReconnecting = false;
     connectWS();
   }, delay);
 }
@@ -620,6 +654,7 @@ function connectWS() {
 
     ws.onopen = () => {
       console.info("[Boot:PriceFeed] Primary WebSocket reconnected! Clearing STALE state.");
+      isReconnecting = false;
       wsRetryCount = 0;
       wsMissedHeartbeats = 0;
       if (reconnectTimer) {
@@ -674,17 +709,13 @@ function connectWS() {
             setConn("LIVE");
           }
         } else if (j?.type === "tick" && j?.quote) {
-          applyQuote(j.quote as LiveQuote);
-          setConn("LIVE");
-          stopFallbackPolling();
+          enqueueWsQuote(j.quote as LiveQuote);
         } else if (j?.symbol && (j?.price != null || j?.p != null || j?.lastPrice != null || j?.c != null)) {
           const msg = {
             symbol: String(j.symbol),
             price: Number(j.price ?? j.p ?? j.lastPrice ?? j.c),
           };
-          applyQuote({ ...j, symbol: msg.symbol, price: msg.price } as LiveQuote);
-          setConn("LIVE");
-          stopFallbackPolling();
+          enqueueWsQuote({ ...j, symbol: msg.symbol, price: msg.price } as LiveQuote);
         }
       } catch {}
     };
@@ -850,7 +881,9 @@ export function ensurePriceFeed() {
   // Re-evaluate every 1s based on WebSocket status and lastTickTimestamp / lastEventAt.
   // If the market is OPEN and no new data has been received for > 15 seconds,
   // automatically trigger a background REST API call to fetch a fresh quote and mark DELAYED.
+  let lastStaleFetchAt = 0;
   setInterval(() => {
+    if (typeof document !== "undefined" && document.hidden) return;
     const marketOpenNow = isMarketOpen();
     if (!marketOpenNow) {
       if (connState !== "STATIC" && connState !== "DISCONNECTED") {
@@ -864,8 +897,11 @@ export function ensurePriceFeed() {
       if (age > 15000) {
         setConn("STALE");
         marketDataStore.setStatus("DELAYED");
-        void marketDataStore.checkStaleState(true);
-        void marketDataStore.fetchLastClose();
+        if (Date.now() - lastStaleFetchAt > 15000) {
+          lastStaleFetchAt = Date.now();
+          void marketDataStore.checkStaleState(true);
+          void marketDataStore.fetchLastClose();
+        }
         return;
       }
     }
