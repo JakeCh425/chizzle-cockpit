@@ -464,15 +464,6 @@ function fallbackPollOnce() {
       }
     })
     .catch(() => { /* ignore */ });
-
-  if (sym) {
-    fetch(`${API_BASE}/api/quote/${encodeURIComponent(sym)}`)
-      .then(r => r.ok ? r.json() : null)
-      .then(q => {
-        if (q) applyQuote(q);
-      })
-      .catch(() => {});
-  }
 }
 
 function startFallbackPolling() {
@@ -525,7 +516,7 @@ function stopWsHeartbeat() {
   }
 }
 
-const WS_BACKOFF_MS = [2_000, 4_000, 8_000, 16_000, 30_000] as const;
+const WS_BACKOFF_MS = [3_000, 6_000, 12_000, 30_000] as const;
 let isReconnecting = false;
 const pendingWsQuotes = new Map<string, LiveQuote>();
 let wsBatchFlushTimer: ReturnType<typeof setTimeout> | null = null;

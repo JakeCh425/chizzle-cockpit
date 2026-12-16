@@ -3,6 +3,7 @@ import { DEFAULT_WATCHLIST, type WatchlistItem, type DashboardTheme } from "@/li
 import { tradeApi, invalidateTrades, useTradesSummary } from "@/lib/swingTrades";
 import type { SwingTradesSummary } from "@shared/swingTrades";
 import { ensurePriceFeed, subscribe, subscribeTick, isBadTick as checkBadTick, subscribeSymbol, unsubscribeSymbol, isMarketOpen } from "@/lib/priceFeed";
+import { isRateLimitCircuitOpen, tripRateLimitCircuit } from "@/lib/queryClient";
 import {
   marketDataStore,
   globalStore,
@@ -729,8 +730,13 @@ export function GlobalStateProvider({ children }: { children: React.ReactNode })
   // make a REST API call to fetch today's exact closing price. Update the Global Store
   // so Watchlist, Header, and Chart re-render simultaneously with the exact same accurate number.
   const fetchRestQuotes = useCallback(async () => {
+    if (isRateLimitCircuitOpen()) return;
     try {
       const res = await fetch("/api/prices").catch(() => null);
+      if (res && (res.status === 429 || res.status === 503)) {
+        tripRateLimitCircuit(30_000);
+        return;
+      }
       if (res && res.ok) {
         const snap = await res.json();
         if (typeof window !== "undefined" && localStorage.getItem("chizzle_debug_ticks") === "1") {
@@ -757,35 +763,7 @@ export function GlobalStateProvider({ children }: { children: React.ReactNode })
     } catch (e) {
       console.warn("[GlobalState] /api/prices fetch error:", e);
     }
-
-    if (activeTicker) {
-      try {
-        const clean = activeTicker.toUpperCase().split(":").pop()!;
-        const res = await fetch(`/api/quote/${encodeURIComponent(clean)}`).catch(() => null);
-        if (res && res.ok) {
-          const payload = await res.json();
-          if (typeof window !== "undefined" && localStorage.getItem("chizzle_debug_ticks") === "1") {
-            console.log('LIVE TICK RECEIVED:', payload);
-          }
-          const q = payload;
-          const mappedPrice = Number(q?.price ?? q?.c ?? q?.regularMarketPrice ?? q?.last ?? q?.close);
-          if (q && Number.isFinite(mappedPrice) && mappedPrice > 0) {
-            const applied = marketDataStore.validateAndApplyTick({
-              ...q,
-              symbol: clean,
-              price: mappedPrice,
-            });
-            if (applied) {
-              setLivePrices((prev) => {
-                if (prev[clean] === mappedPrice) return prev;
-                return { ...prev, [clean]: mappedPrice };
-              });
-            }
-          }
-        }
-      } catch {}
-    }
-  }, [activeTicker]);
+  }, []);
 
   useEffect(() => {
     void fetchRestQuotes();
@@ -814,13 +792,14 @@ export function GlobalStateProvider({ children }: { children: React.ReactNode })
     return () => clearTimeout(timer);
   }, [activeTicker, activeItem, watchlist]);
 
-  // Boot Sequence Diagnostic Logging
+  // Boot Sequence Diagnostic Logging (initialize once on mount)
   useEffect(() => {
     if (typeof console !== "undefined") {
       console.log("[Boot:GlobalState] GlobalStateProvider initialized with activeTicker:", activeTicker, "activePrice:", activePrice, "marketOpen:", marketOpen);
       console.log("[Boot:GlobalState] Synced watchlist loaded with", syncedWatchlist.length, "items");
     }
-  }, [activeTicker, activePrice, syncedWatchlist.length, marketOpen]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Timeframe
   const [timeframe, setTimeframe] = useState<"1H" | "4H" | "1D" | "1W">("1H");

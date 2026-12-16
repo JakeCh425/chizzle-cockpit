@@ -2,8 +2,21 @@ import { QueryClient, QueryFunction } from "@tanstack/react-query";
 
 const API_BASE = "__PORT_5000__".startsWith("__") ? "" : "__PORT_5000__";
 
+let rateLimitCircuitUntil = 0;
+
+export function isRateLimitCircuitOpen(): boolean {
+  return Date.now() < rateLimitCircuitUntil;
+}
+
+export function tripRateLimitCircuit(ms = 30_000): void {
+  rateLimitCircuitUntil = Date.now() + ms;
+}
+
 async function throwIfResNotOk(res: Response) {
   if (!res.ok) {
+    if (res.status === 429 || res.status === 503) {
+      tripRateLimitCircuit(30_000);
+    }
     const text = (await res.text().catch(() => "")) || res.statusText;
     throw new Error(`${res.status}: ${text}`);
   }
@@ -26,6 +39,7 @@ export async function safeFetchJson<T = any>(
   url: string,
   options?: RequestInit & { timeoutMs?: number }
 ): Promise<T | null> {
+  if (isRateLimitCircuitOpen()) return null;
   const { timeoutMs = 8000, signal, ...fetchOpts } = options || {};
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
@@ -38,6 +52,10 @@ export async function safeFetchJson<T = any>(
   try {
     const fullUrl = url.startsWith("http") ? url : `${API_BASE}${url}`;
     const res = await fetch(fullUrl, { ...fetchOpts, signal: controller.signal });
+    if (res.status === 429 || res.status === 503) {
+      tripRateLimitCircuit(30_000);
+      return null;
+    }
     if (!res.ok) return null;
     const ct = res.headers.get("content-type") || "";
     if (!ct.toLowerCase().includes("application/json")) return null;
@@ -56,6 +74,9 @@ export async function apiRequest(
   signal?: AbortSignal,
   timeoutMs: number = 10000,
 ): Promise<Response> {
+  if (isRateLimitCircuitOpen()) {
+    throw new Error("429: Rate limit circuit breaker active (paused 30s)");
+  }
   const controller = new AbortController();
   const timeoutId = setTimeout(() => {
     controller.abort(new Error(`Request timed out after ${timeoutMs}ms`));

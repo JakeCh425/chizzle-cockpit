@@ -1,5 +1,5 @@
 import React, { useEffect } from "react";
-import { isMarketOpen, pausePriceFeed, reconnectPriceFeed, subscribeSymbols, type LiveQuote } from "@/lib/priceFeed";
+import { ensurePriceFeed, isMarketOpen, pausePriceFeed, reconnectPriceFeed, subscribeSymbols, type LiveQuote } from "@/lib/priceFeed";
 import { globalStore, extractQuotePrice } from "@/lib/useMarketDataStore";
 import { queryClient } from "@/lib/queryClient";
 
@@ -61,27 +61,10 @@ class MarketDataEngineService {
     // Immediate non-blocking state snapshot hydration on boot
     void this.silentSnapshotPatch();
 
-    if (typeof window !== "undefined" && typeof Worker !== "undefined") {
-      try {
-        this.worker = new Worker(new URL("../workers/marketFeed.worker.ts", import.meta.url), {
-          type: "module",
-        });
-        this.worker.onmessage = (ev: MessageEvent) => this.handleWorkerMessage(ev.data);
-        const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
-        const wsUrl = `${proto}//${window.location.host}/ws/prices`;
-        this.worker.postMessage({
-          type: "INIT",
-          wsUrl,
-          apiBase: "",
-          marketOpen: isMarketOpen(),
-          symbols: Array.from(this.pendingSymbols),
-        });
-      } catch {
-        this.worker = null;
-        reconnectPriceFeed();
-      }
-    } else {
-      reconnectPriceFeed();
+    // Single main-thread singleton WebSocket (eliminates duplicate worker WebSocket)
+    ensurePriceFeed();
+    if (this.pendingSymbols.size > 0) {
+      subscribeSymbols(Array.from(this.pendingSymbols));
     }
 
     if (typeof document !== "undefined" && !this.visibilityListenerAttached) {
@@ -269,22 +252,14 @@ class MarketDataEngineService {
         clearTimeout(this.visibilityDebounceTimer);
         this.visibilityDebounceTimer = null;
       }
-      if (this.worker) {
-        this.worker.postMessage({ type: "PAUSE" });
-      } else {
-        pausePriceFeed();
-      }
+      pausePriceFeed();
       return;
     }
     if (document.visibilityState !== "visible") return;
     const now = Date.now();
     if (now - this.lastWakeSync < 3000) return;
     this.lastWakeSync = now;
-    if (this.worker) {
-      this.worker.postMessage({ type: "RESUME" });
-    } else {
-      reconnectPriceFeed();
-    }
+    reconnectPriceFeed();
     if (this.visibilityDebounceTimer) {
       clearTimeout(this.visibilityDebounceTimer);
     }

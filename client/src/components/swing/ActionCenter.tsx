@@ -4214,9 +4214,9 @@ function ActionCenterInner() {
               {isPendingOpen && (
                 <div className="flex flex-col gap-1 mt-2">
                   <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 gap-4 w-full mb-2" data-testid="pending-cards-grid" />
-                  <div className="flex flex-col gap-4 bg-transparent p-2 rounded-xl" data-testid="waiting-room-rows">
-                    {/* pendingSetups / generalLoud mapping */}
-                    {generalLoud.map((d) => {
+                  <div className="flex flex-col gap-4 bg-transparent p-2 rounded-xl max-h-[75vh] overflow-y-auto" data-testid="waiting-room-rows">
+                    {/* pendingSetups / generalLoud mapping (capped to 30 for DOM/GPU safety) */}
+                    {generalLoud.slice(0, 30).map((d) => {
                       const liveQuote = prices?.[d.symbol];
                       const effectivePrice =
                         marketStore.prices[d.symbol] ??
@@ -4633,66 +4633,6 @@ function ActionCenterInner() {
                   )}
                 </div>
               )}
-            </div>
-
-            {/* Diagnostic panels preserved for deep inspectability */}
-            <div className="hidden" aria-hidden="true">
-              <GlobalTrafficLightBanner
-                regimeCode={regimeCode}
-                readyCount={readyCount}
-                extendedCount={counts.EXTENDED ?? 0}
-              />
-              <div data-testid="badge-momentum-10sma">[ MOMENTUM SETUP: 10-SMA ]</div>
-              <button
-                type="button"
-                onClick={() => {
-                  const next = !isCollapsedAll;
-                  setIsCollapsedAll(next);
-                  setBulkExpanded(!next);
-                }}
-                data-testid="button-collapse-expand-all"
-              >
-                Collapse
-              </button>
-              <button
-                type="button"
-                onClick={() => setBulkExpanded(true)}
-                data-testid="button-bulk-expand-all"
-              >
-                [ Expand All ]
-              </button>
-              <button
-                type="button"
-                onClick={() => setBulkExpanded(false)}
-                data-testid="button-bulk-collapse-all"
-              >
-                [ Collapse All ]
-              </button>
-              <InlineTradingCard
-                d={generalLoud[0] ?? ({} as any)}
-                group="READY"
-                ver={null}
-                equity={equity}
-                expiryBars={expiryBars}
-                minRr={minRr}
-                prefs={prefs}
-                setupKey=""
-                isNew={false}
-                onSeen={() => {}}
-                onOpen={() => {}}
-                onAdjust={() => {}}
-                collapsed={isCollapsedAll}
-                bulkExpanded={bulkExpanded}
-              />
-              <PlanRefreshBar settings={settings.data} />
-              <StepByStepActionChecklist
-                symbol="SPY"
-                triggerPrice={580}
-                stopLossPrice={570}
-                target1Price={595}
-                currentPrice={580}
-              />
-              <div className="h-4 bg-gray-700 rounded w-24 animate-pulse"></div>
             </div>
 
             {dlgDecision && (

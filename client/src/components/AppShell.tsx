@@ -277,7 +277,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div
-      className="min-h-screen bg-[#06080D] text-slate-100 flex flex-col"
+      className="h-screen overflow-hidden bg-[#06080D] text-slate-100 flex flex-col"
       data-testid="app-shell-root"
     >
       {/* Enlarged Consolidated h-14 Command Header */}
@@ -632,7 +632,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </nav>
 
         <main
-          className={`flex-1 min-w-0 w-full max-w-full overflow-x-hidden ${
+          className={`flex-1 min-w-0 min-h-0 w-full max-w-full overflow-x-hidden overflow-y-auto ${
             location === "/engine" || location === "/dashboard"
               ? "p-0 h-[calc(100vh-3.5rem)] overflow-hidden"
               : "min-h-screen p-6 pb-16 md:pb-8"
