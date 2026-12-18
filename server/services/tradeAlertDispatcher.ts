@@ -194,6 +194,13 @@ export async function dispatchTradeAlert(
       };
     }
     dispatchAlertsCache.set(dedupeKey, now);
+    if (dispatchAlertsCache.size > 250) {
+      for (const [k, ts] of Array.from(dispatchAlertsCache.entries())) {
+        if (now - ts >= TWELVE_HOURS_MS || dispatchAlertsCache.size > 250) {
+          dispatchAlertsCache.delete(k);
+        }
+      }
+    }
   }
 
   const expiresAtMs = latchedSetup?.expiresAtMs ?? now + 180 * 60_000;

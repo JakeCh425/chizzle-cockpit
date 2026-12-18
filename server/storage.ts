@@ -61,8 +61,7 @@ import { eq, desc, and, sql } from "drizzle-orm";
 const isTestMode = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
 
 if (!process.env.DATABASE_URL && !isTestMode) {
-  console.error("[storage] FATAL: DATABASE_URL environment variable is not set. Set it to your Neon Postgres connection string and restart.");
-  process.exit(1);
+  console.warn("[storage] WARNING: DATABASE_URL environment variable is not set — running in degraded RAM-only mode.");
 }
 
 export const pool = new Pool(

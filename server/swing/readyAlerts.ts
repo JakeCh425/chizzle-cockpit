@@ -195,6 +195,16 @@ export function startReadyAlerts() {
   onReadyDecision((d, bar) => { void recordReady(d, bar); });
   onEarlyLook((d, e) => { void recordEarly(d, e); });
   timer = setInterval(() => {
+    if (seen.size > 250) {
+      const keep = Array.from(seen).slice(-150);
+      seen.clear();
+      for (const k of keep) seen.add(k);
+    }
+    if (dailySessionAlertMap.size > 250) {
+      const keepEntries = Array.from(dailySessionAlertMap.entries()).slice(-150);
+      dailySessionAlertMap.clear();
+      for (const [k, v] of keepEntries) dailySessionAlertMap.set(k, v);
+    }
     void (async () => {
       if (pending.size === 0) return;
       const { isUSMarketOpenCT } = await import("../marketHours");

@@ -63,10 +63,23 @@ class MarketEngineService {
     this.keepAliveTimer = setInterval(() => {
       if (!this.isRenderKeepAliveWindow()) return;
       const baseUrl = process.env.RENDER_EXTERNAL_URL || `http://127.0.0.1:${port}`;
-      fetch(`${baseUrl}/api/health`).catch(() => {});
+      fetch(`${baseUrl}/healthz`).catch(() => {});
     }, 4 * 60_000);
 
     console.log("[MarketEngine] Always-on server-side evaluation singleton started (1s loop, 4m keep-alive).");
+  }
+
+  public stop(): void {
+    if (this.evalTimer) {
+      clearInterval(this.evalTimer);
+      this.evalTimer = null;
+    }
+    if (this.keepAliveTimer) {
+      clearInterval(this.keepAliveTimer);
+      this.keepAliveTimer = null;
+    }
+    this.sseClients.clear();
+    this.started = false;
   }
 
   public updateDecisionMetadata(decisions: Array<{ symbol: string; setupStatus?: string; entryPrice?: number; stopLoss?: number }>): void {
